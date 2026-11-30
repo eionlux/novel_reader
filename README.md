@@ -2,13 +2,15 @@
 
 Windows 桌面端 + 安卓 App 的本地电子书阅读器，纯 Flutter 实现，白色简洁风格。
 
-## 直接运行
+## 直接运行（已构建）
+
+如果拿到的是完整 `Release` 文件夹，双击其中的：
 
 ```
 build\windows\x64\runner\Release\novel_reader.exe
 ```
 
-双击即可，无需安装 Flutter。整个 `Release` 文件夹可以整体拷走。
+即可运行，无需安装 Flutter；整个 `Release` 文件夹可以整体拷走。仓库本身只含源码、不含构建产物，从源码运行请见下方「重新构建」。
 
 ## 功能
 
@@ -107,11 +109,13 @@ tool/
 ## 重新构建
 
 ```powershell
-C:\src\flutter\bin\flutter.bat pub get
-C:\src\flutter\bin\flutter.bat analyze
-C:\src\flutter\bin\flutter.bat build windows --release --dart-define-from-file=supabase/app_config.json
-C:\src\flutter\bin\flutter.bat build apk --release --dart-define-from-file=supabase/app_config.json
+flutter pub get
+flutter analyze
+flutter build windows --release --dart-define-from-file=supabase/app_config.json
+flutter build apk --release --dart-define-from-file=supabase/app_config.json
 ```
+
+需要本机已安装 Flutter SDK 并配置好 Windows / Android 构建环境。
 
 产物：
 - Windows：`build\windows\x64\runner\Release\novel_reader.exe`
