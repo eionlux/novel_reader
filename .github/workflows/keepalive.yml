@@ -53,12 +53,13 @@ jobs:
           set -euo pipefail
           mkdir -p .keepalive
           date -u +'%Y-%m-%dT%H:%M:%SZ' > .keepalive/last
-          if git diff --quiet -- .keepalive/last; then
+          # 必须先 add：git diff 看不到未跟踪的新文件，第一次会误判"没变化"
+          git add .keepalive/last
+          if git diff --cached --quiet -- .keepalive/last; then
             echo "心跳未变化，跳过提交"
             exit 0
           fi
           git config user.name "keepalive-bot"
           git config user.email "keepalive-bot@users.noreply.github.com"
-          git add .keepalive/last
           git commit -m "chore: supabase keepalive $(date -u +%F)"
           git push
