@@ -1,0 +1,60 @@
+name: Supabase keep-alive
+
+# 目的：让 Supabase 免费项目每周都有真实数据库活动，不被自动暂停。
+# 之所以不能只挂一个 cron：GitHub 会在仓库 60 天无活动后停用定时工作流，
+# 所以每次跑完会提交一个心跳文件，让仓库始终"活着"。
+
+on:
+  schedule:
+    # UTC 22:17 = 北京时间次日 06:17，每天一次
+    - cron: "17 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 读取 keepalive 表（真正落到数据库）
+        env:
+          # 优先用仓库 Secrets；没配也能跑，因为这两个值本来就是公开的客户端值
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://tntjbysuhpqojkiujppa.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || 'sb_publishable_V26FhKthMt8KyO8bgjuhmg_2igi65ia' }}
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /tmp/keepalive.json -w '%{http_code}' \
+            --retry 3 --retry-delay 15 --max-time 30 \
+            "$SUPABASE_URL/rest/v1/keepalive?select=id,updated_at&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY")
+          echo "HTTP $code"
+          cat /tmp/keepalive.json
+          echo
+          if [ "$code" != "200" ]; then
+            echo "::error::keepalive 查询失败，HTTP $code"
+            exit 1
+          fi
+
+      - name: 心跳提交（阻止 60 天后工作流被停用）
+        run: |
+          set -euo pipefail
+          mkdir -p .keepalive
+          date -u +'%Y-%m-%dT%H:%M:%SZ' > .keepalive/last
+          if git diff --quiet -- .keepalive/last; then
+            echo "心跳未变化，跳过提交"
+            exit 0
+          fi
+          git config user.name "keepalive-bot"
+          git config user.email "keepalive-bot@users.noreply.github.com"
+          git add .keepalive/last
+          git commit -m "chore: supabase keepalive $(date -u +%F)"
+          git push
