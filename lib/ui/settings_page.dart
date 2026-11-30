@@ -519,8 +519,8 @@ class _SettingsPageState extends State<SettingsPage> {
             _divider(),
             _tile(
               icon: Icons.info_outline,
-              title: L.t('Wisebook'),
-              subtitle: 'v1.12.0 · 双端阅读器 · 账号 + 会员 · 坚果云 WebDAV 同步 · 阅读进度跨设备同步',
+              title: L.t('WeBook'),
+              subtitle: 'v1.13.0 · 双端阅读器 · 账号 + 会员 · 坚果云 WebDAV 同步 · 阅读进度跨设备同步',
               onTap: null,
             ),
           ]),
@@ -972,7 +972,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Wisebook 账号',
+                            'WeBook 账号',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
@@ -1148,7 +1148,7 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           backgroundColor: AppTheme.surface,
-          title: Text('Wisebook 账号', style: TextStyle(fontSize: 16)),
+          title: Text('WeBook 账号', style: TextStyle(fontSize: 16)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1227,7 +1227,7 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
-        title: Text('退出 Wisebook 账号', style: TextStyle(fontSize: 16)),
+        title: Text('退出 WeBook 账号', style: TextStyle(fontSize: 16)),
         content: Text(
           '退出后会员权益保留在云端；本机坚果云挂载配置与书库不会删除，但云同步会暂停，重新登录会员后恢复。',
           style: TextStyle(fontSize: 12.5, height: 1.5),
@@ -1247,7 +1247,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (confirmed != true) return;
     await _cloud.signOut();
-    if (mounted) _snack('已退出 Wisebook 账号，云同步已暂停');
+    if (mounted) _snack('已退出 WeBook 账号，云同步已暂停');
   }
 
   Widget _driveCard() {

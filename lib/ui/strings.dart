@@ -9,7 +9,7 @@ class L {
 
   static const Map<String, String> _en = {
     // 通用
-    'Wisebook': 'Wisebook',
+    'WeBook': 'WeBook',
     '首页': 'Home',
     '书架': 'Shelves',
     '设置': 'Settings',

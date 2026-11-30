@@ -44,7 +44,6 @@ void main() async {
   await AppSettings.instance.load();
   AppTheme.palette = switch (AppSettings.instance.palette) {
     'night' => AppPalette.night,
-    'paper' => AppPalette.paper,
     _ => AppPalette.mono,
   };
   // 与真实用户一致：启动时就有阅读设置，字体预热才命中同一字体。

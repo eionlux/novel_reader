@@ -325,7 +325,7 @@ class _HomePageState extends State<HomePage> {
         ),
         titleSpacing: 22,
         title: Text(
-          L.t('Wisebook'),
+          L.t('WeBook'),
           style: TextStyle(
             fontSize: 19,
             fontWeight: FontWeight.w700,

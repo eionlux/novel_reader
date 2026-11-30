@@ -55,7 +55,7 @@ class _DanQingReaderAppState extends State<DanQingReaderApp> {
       _ => AppPalette.mono,
     };
     return MaterialApp(
-      title: 'Wisebook',
+      title: 'WeBook',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AppScrollBehavior(),
       theme: AppTheme.light,

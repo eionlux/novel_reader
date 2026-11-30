@@ -1,7 +1,7 @@
 name: novel_reader
-description: "Wisebook · 本地小说阅读器"
+description: "WeBook · 本地小说阅读器"
 publish_to: 'none'
-version: 1.12.0+4033
+version: 1.13.0+4034
 
 environment:
   sdk: ^3.12.2

@@ -165,7 +165,7 @@ class CoverService extends ChangeNotifier {
 
     final markPainter = TextPainter(
       text: const TextSpan(
-        text: 'Wisebook',
+        text: 'WeBook',
         style: TextStyle(
           color: Color(0x66FFFFFF),
           fontSize: 16,
