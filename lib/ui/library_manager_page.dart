@@ -11,7 +11,7 @@ import 'strings.dart';
 
 /// 书库管理：目录、扫描导入、清理无效与重复
 class LibraryManagerPage extends StatefulWidget {
-  LibraryManagerPage({super.key});
+  const LibraryManagerPage({super.key});
 
   @override
   State<LibraryManagerPage> createState() => _LibraryManagerPageState();

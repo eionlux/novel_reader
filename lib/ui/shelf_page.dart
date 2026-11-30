@@ -3,17 +3,18 @@ import 'package:flutter/material.dart';
 import '../models/book.dart';
 import '../services/app_settings.dart';
 import '../services/library_service.dart';
+import '../services/nutstore_service.dart';
 import '../services/shelf_service.dart';
 import 'app_theme.dart';
 import 'book_cover.dart';
 import 'book_detail_page.dart';
-import 'reader_page.dart';
+import 'book_reader_page.dart';
 import 'shelf_picker.dart';
 import 'strings.dart';
 
 /// 书架：搜索、多书架（新建/切换）、刷新
 class ShelfPage extends StatefulWidget {
-  ShelfPage({super.key});
+  const ShelfPage({super.key});
 
   @override
   State<ShelfPage> createState() => _ShelfPageState();
@@ -146,8 +147,9 @@ class _ShelfPageState extends State<ShelfPage> {
       ),
     );
     controller.dispose();
-    if (name != null && name.trim().isNotEmpty)
+    if (name != null && name.trim().isNotEmpty) {
       await _shelves.rename(shelf, name);
+    }
   }
 
   void _snack(String message) {
@@ -310,6 +312,22 @@ class _ShelfPageState extends State<ShelfPage> {
     );
   }
 
+  Future<void> _openBook(Book book) async {
+    final error = await NutstoreService.instance.prepareForReading(book);
+    if (!mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => BookReaderPage(book: book)));
+    if (mounted) setState(() {});
+  }
+
   Widget _grid(List<Book> books) {
     final compact = _settings.layout == 'compact';
     return LayoutBuilder(
@@ -319,7 +337,7 @@ class _ShelfPageState extends State<ShelfPage> {
             compact ? 18 : 24,
             10,
             compact ? 18 : 24,
-            28,
+            112,
           ),
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: compact ? 118 : 190,
@@ -331,9 +349,7 @@ class _ShelfPageState extends State<ShelfPage> {
           itemBuilder: (ctx, i) {
             final book = books[i];
             return GestureDetector(
-              onTap: () => Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => ReaderPage(book: book))),
+              onTap: () => _openBook(book),
               onLongPress: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => BookDetailPage(book: book)),
               ),

@@ -1,7 +1,7 @@
 import '../models/book.dart';
 
 /// 解析器版本：解析规则发生变化时递增，书库中记录的旧版本会在启动时自动重新解析。
-const int kParserVersion = 7;
+const int kParserVersion = 8;
 
 const Map<String, int> _englishNumbers = {
   'one': 1,
@@ -27,12 +27,13 @@ const Map<String, int> _englishNumbers = {
 };
 
 /// 没有数字的纯结构词：EPUB/NCX 里常见的内部标题。
-/// 用中文替代，避免目录里出现 `Chapter`、`Cover`、`Cave` 等英文文件片段。
+/// 用中文替代，避免目录里出现 `Chapter`、`Cover` 等英文文件片段。
+/// `cave` 不在这里无条件替换；只有当它和源文件名 `cave.xhtml` 完全同名时，
+/// 上面的 sourcePath 规则才会把它当作内部文件名处理，避免误伤正常英文标题。
 const Map<String, String> _structuralTitles = {
   'chapter': '第 {n} 章',
   'chap': '第 {n} 章',
   'ch': '第 {n} 章',
-  'cave': '第 {n} 章',
   'file': '第 {n} 章',
   'section': '第 {n} 节',
   'sec': '第 {n} 节',
@@ -158,11 +159,19 @@ class ParsedBook {
   final List<Chapter> chapters;
   final int charCount;
 
+  /// 扫描版 PDF：没有文字层，靠原生渲染逐页显示。
+  final bool scannedPdf;
+
+  /// 扫描版 PDF 的页数（非扫描版为 0）。
+  final int pdfPages;
+
   const ParsedBook({
     required this.title,
     required this.author,
     required this.chapters,
     required this.charCount,
+    this.scannedPdf = false,
+    this.pdfPages = 0,
   });
 }
 

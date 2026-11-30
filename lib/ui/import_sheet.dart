@@ -3,12 +3,15 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/app_paths.dart';
 import '../services/book_parser.dart';
 import '../services/cover_service.dart';
+import '../services/cloud_account_service.dart';
+import '../services/folder_import_service.dart';
 import '../services/library_service.dart';
-import '../services/one_drive_service.dart';
+import '../services/nutstore_service.dart';
 import 'app_theme.dart';
 import 'library_manager_page.dart';
 import 'strings.dart';
@@ -42,7 +45,7 @@ Future<void> showAddSourceSheet(BuildContext context) async {
                 ctx,
                 icon: Icons.insert_drive_file_outlined,
                 title: L.t('从本地导入'),
-                subtitle: '选择 txt / epub / mobi / azw3 文件，可多选',
+                subtitle: '选择 $kFormatDescription 文件，可多选',
                 onTap: () async {
                   Navigator.of(ctx).pop();
                   await _importFiles(context);
@@ -52,7 +55,7 @@ Future<void> showAddSourceSheet(BuildContext context) async {
                 ctx,
                 icon: Icons.folder_open_outlined,
                 title: L.t('从本地文件夹导入'),
-                subtitle: '扫描整个文件夹，批量导入里面的电子书',
+                subtitle: '选择整个文件夹，自动扫描子目录里的电子书',
                 onTap: () async {
                   Navigator.of(ctx).pop();
                   await _importFolder(context);
@@ -62,7 +65,7 @@ Future<void> showAddSourceSheet(BuildContext context) async {
                 ctx,
                 icon: Icons.cloud_outlined,
                 title: L.t('从云端导入'),
-                subtitle: '从已挂载的 OneDrive 网盘选择书籍',
+                subtitle: '从坚果云同步目录的 books 里选择书籍',
                 onTap: () async {
                   Navigator.of(ctx).pop();
                   await showCloudImportSheet(context);
@@ -161,8 +164,7 @@ Future<void> _importFiles(BuildContext context) async {
 
 Future<void> _importFolder(BuildContext context) async {
   if (Platform.isAndroid) {
-    // Android 的目录选择器返回 SAF 树，dart:io 读不到；退化为多选文件
-    await _importFiles(context);
+    await _importFolderAndroid(context);
     return;
   }
   try {
@@ -178,15 +180,105 @@ Future<void> _importFolder(BuildContext context) async {
   }
 }
 
-/// 从 OneDrive 选择书籍下载并导入
+/// 安卓：选整个目录，原生递归扫描子文件夹，全部支持的电子书一次性入库
+Future<void> _importFolderAndroid(BuildContext context) async {
+  String? treeUri;
+  try {
+    treeUri = await FolderImportService.pickFolder();
+  } on PlatformException catch (e) {
+    _snack(context, e.message ?? '打不开文件夹选择器');
+    return;
+  }
+  if (treeUri == null || treeUri.isEmpty) return;
+  if (!context.mounted) return;
+
+  final status = ValueNotifier<String>('正在扫描文件夹…');
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        content: Row(
+          children: [
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: ValueListenableBuilder<String>(
+                valueListenable: status,
+                builder: (_, value, __) => Text(value),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  List<String> paths = [];
+  var matched = 0;
+  String? failure;
+  try {
+    final scan = await FolderImportService.scan(treeUri);
+    paths = scan.paths;
+    matched = scan.matched;
+  } on PlatformException catch (e) {
+    failure = e.message ?? '扫描失败';
+  }
+
+  if (failure != null || paths.isEmpty) {
+    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    _snack(
+      context,
+      failure ??
+          (matched == 0 ? '这个文件夹里没有找到支持的电子书' : '扫描到 $matched 本，但读取失败'),
+    );
+    return;
+  }
+
+  status.value = '正在导入 ${paths.length} 本…';
+  var count = 0;
+  for (final path in paths) {
+    try {
+      final book = await LibraryService.instance.importExternal(path);
+      if (book != null) count++;
+      status.value = '正在导入 $count / ${paths.length}…';
+    } catch (_) {
+      // 单本失败继续
+    }
+  }
+  await FolderImportService.cleanup(paths);
+  if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+  unawaited(CoverService.instance.ensureCovers());
+  _snack(
+    context,
+    count == 0
+        ? L.t('读不到这个文件，或格式暂不支持')
+        : '${L.t('已导入')} $count ${L.t('本新书')}',
+  );
+}
+
+
+/// 从坚果云选择书籍下载并导入
 Future<void> showCloudImportSheet(BuildContext context) async {
-  final drive = OneDriveService.instance;
+  final account = CloudAccountService.instance;
+  await account.ensureFresh();
+  if (!context.mounted) return;
+  final block = account.cloudBlockReason;
+  if (block != null) {
+    _snack(context, block);
+    return;
+  }
+  final drive = NutstoreService.instance;
   if (!drive.connected) {
-    _snack(context, L.t('需要先在设置里挂载 OneDrive 网盘'));
+    _snack(context, L.t('需要先在设置里连接坚果云'));
     return;
   }
   if (!drive.available) {
-    _snack(context, 'OneDrive 网盘目录当前不可用，请等同步完成');
+    _snack(context, '坚果云尚未连接或凭据已失效，请到设置里检查');
     return;
   }
 
@@ -204,15 +296,7 @@ Future<void> showCloudImportSheet(BuildContext context) async {
     builder: (ctx) {
       return StatefulBuilder(
         builder: (ctx, setSheetState) {
-          bool supported(String name) {
-            final lower = name.toLowerCase();
-            return lower.endsWith('.txt') ||
-                lower.endsWith('.md') ||
-                lower.endsWith('.epub') ||
-                lower.endsWith('.mobi') ||
-                lower.endsWith('.azw3') ||
-                lower.endsWith('.azw');
-          }
+          bool supported(String name) => isSupportedBookFile(name);
 
           Future<void> load() async {
             final list = await drive.listFiles();
@@ -234,8 +318,16 @@ Future<void> showCloudImportSheet(BuildContext context) async {
               final path = await drive.downloadTo(file, AppPaths.booksDir);
               if (path == null) continue;
               final book = await lib.importFile(path);
-              if (book != null) imported++;
+              if (book != null) {
+                // 记录云端身份，避免下次同步把同一本书重复上传。
+                book
+                  ..driveItemId = file.id
+                  ..remoteName = file.name
+                  ..updatedAt = DateTime.now();
+                imported++;
+              }
             }
+            await lib.save();
             _snack(context, '${L.t('已导入')} $imported ${L.t('本新书')}');
             unawaited(CoverService.instance.ensureCovers());
           }
@@ -258,7 +350,7 @@ Future<void> showCloudImportSheet(BuildContext context) async {
                       ),
                       SizedBox(width: 8),
                       Text(
-                        files.isEmpty ? '' : 'OneDrive · ${files.length}',
+                        files.isEmpty ? '' : '坚果云 · ${files.length}',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: AppTheme.secondaryText,

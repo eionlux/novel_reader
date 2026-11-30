@@ -6,18 +6,20 @@ import 'package:flutter/material.dart';
 import '../models/book.dart';
 import '../services/app_settings.dart';
 import '../services/library_service.dart';
+import '../services/nutstore_service.dart';
 import 'app_theme.dart';
 import 'book_cover.dart';
 import 'book_detail_page.dart';
 import 'import_sheet.dart';
 import 'library_list_page.dart';
-import 'reader_page.dart';
+import 'book_reader_page.dart';
+import 'reading_stats_page.dart';
 import 'shelf_picker.dart';
 import 'strings.dart';
 
 /// 首页：四个快捷入口 + 可独立滚动的书库抽屉
 class HomePage extends StatefulWidget {
-  HomePage({super.key});
+  const HomePage({super.key});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -31,8 +33,10 @@ class _HomePageState extends State<HomePage> {
   double _sheetSize = 0.5;
   double _bodyHeight = 720;
   double _maxSheetSize = 1.0;
+  double _collapsedSheetSize = 0.5;
   String _recentChapterTitle = '';
   String _recentChapterKey = '';
+  bool _refreshing = false;
 
   @override
   void initState() {
@@ -59,7 +63,7 @@ class _HomePageState extends State<HomePage> {
   void _onDrawerHandleUpdate(DragUpdateDetails details) {
     if (!_sheetController.isAttached) return;
     final next = (_sheetSize - details.delta.dy / _bodyHeight).clamp(
-      0.5,
+      _collapsedSheetSize,
       _maxSheetSize,
     );
     _sheetSize = next;
@@ -68,9 +72,9 @@ class _HomePageState extends State<HomePage> {
 
   void _onDrawerHandleEnd(DragEndDetails details) {
     if (!_sheetController.isAttached) return;
-    final target = _sheetSize >= (0.5 + _maxSheetSize) / 2
+    final target = _sheetSize >= (_collapsedSheetSize + _maxSheetSize) / 2
         ? _maxSheetSize
-        : 0.5;
+        : _collapsedSheetSize;
     _sheetController.animateTo(
       target,
       duration: Duration(milliseconds: 220),
@@ -163,16 +167,54 @@ class _HomePageState extends State<HomePage> {
     ).push(MaterialPageRoute(builder: (_) => BookDetailPage(book: book)));
   }
 
-  void _openReader(Book book) {
-    Navigator.of(
+  Future<void> _openReader(Book book) async {
+    final error = await NutstoreService.instance.prepareForReading(book);
+    if (!mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(
       context,
-    ).push(MaterialPageRoute(builder: (_) => ReaderPage(book: book)));
+    ).push(MaterialPageRoute(builder: (_) => BookReaderPage(book: book)));
+    if (mounted) setState(() {});
   }
 
   void _openList(String mode) {
     Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => LibraryListPage(mode: mode)));
+  }
+
+  /// 首页刷新：立刻和坚果云对一次索引，顺便把本地永久删除的书从云端删掉。
+  Future<void> _refreshCloud() async {
+    if (_refreshing) return;
+    final nut = NutstoreService.instance;
+    if (!nut.connected) {
+      _snack('还没有连接坚果云，请先在设置里填写账号');
+      return;
+    }
+    if (nut.syncing) {
+      _snack('正在同步，请稍候');
+      return;
+    }
+    setState(() => _refreshing = true);
+    try {
+      await nut.syncNow();
+      if (!mounted) return;
+      _snack(nut.lastError ?? '已从坚果云刷新');
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _showSortMenu() async {
@@ -283,7 +325,7 @@ class _HomePageState extends State<HomePage> {
         ),
         titleSpacing: 22,
         title: Text(
-          L.t('丹青阅读'),
+          L.t('Wisebook'),
           style: TextStyle(
             fontSize: 19,
             fontWeight: FontWeight.w700,
@@ -292,6 +334,37 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: L.t('刷新同步'),
+            onPressed: _refreshing ? null : _refreshCloud,
+            icon: _refreshing
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppTheme.secondaryText,
+                    ),
+                  )
+                : Icon(
+                    Icons.refresh,
+                    size: 21,
+                    color: AppTheme.secondaryText,
+                  ),
+          ),
+          IconButton(
+            tooltip: L.t('阅读统计'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const ReadingStatsPage(),
+              ),
+            ),
+            icon: Icon(
+              Icons.insights_outlined,
+              size: 20,
+              color: AppTheme.secondaryText,
+            ),
+          ),
           IconButton(
             tooltip: L.t('布局'),
             onPressed: () => _settings.setLayout(compact ? 'loose' : 'compact'),
@@ -321,11 +394,48 @@ class _HomePageState extends State<HomePage> {
       body: LayoutBuilder(
         builder: (context, bodyConstraints) {
           _bodyHeight = bodyConstraints.maxHeight;
-          final topOffset =
-              MediaQuery.viewPaddingOf(context).top + kToolbarHeight;
+          // body 里的 MediaQuery 顶部 padding 会被 Scaffold 剥掉，
+          // 直接取 View 的真实状态栏高度，保证卡片不被标题栏盖住。
+          final view = View.of(context);
+          final statusBar = view.viewPadding.top / view.devicePixelRatio;
+          final topOffset = statusBar + kToolbarHeight;
           _maxSheetSize = bodyConstraints.maxHeight <= topOffset
               ? 1.0
               : (1 - topOffset / bodyConstraints.maxHeight).clamp(0.5, 1.0);
+          final width = bodyConstraints.maxWidth;
+          final height = bodyConstraints.maxHeight;
+          // 顶部、快捷入口、继续阅读、全部书籍之间保持同样的留白。
+          // 抽屉初始位置按内容实际高度计算，避免不同屏宽下间距忽大忽小。
+          final contentWidth = width - 40;
+          final recentCover = contentWidth < 360
+              ? 68.0
+              : (contentWidth < 620 ? 80.0 : 92.0);
+          final recentHeight = recentCover / 0.72 + 30;
+          final quickHeight = width >= 740 ? 70.0 : 150.8;
+          final hasRecent = recent != null;
+          final reserve = topOffset +
+              18 +
+              quickHeight +
+              18 +
+              (hasRecent ? recentHeight : 0) +
+              18;
+          // 横屏等矮屏下允许抽屉收得更低，保证继续阅读卡不被盖住。
+          final collapsed = (1 - reserve / height).clamp(0.16, 0.66).toDouble();
+          if (collapsed != _collapsedSheetSize) {
+            _collapsedSheetSize = collapsed;
+            if (!_sheetController.isAttached) {
+              _sheetSize = collapsed;
+            } else {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || !_sheetController.isAttached) return;
+                _sheetController.animateTo(
+                  collapsed,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                );
+              });
+            }
+          }
           return Stack(
             children: [
               Positioned.fill(
@@ -336,48 +446,10 @@ class _HomePageState extends State<HomePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        height:
-                            MediaQuery.viewPaddingOf(context).top +
-                            kToolbarHeight,
-                      ),
+                      SizedBox(height: topOffset),
+                      const SizedBox(height: 18),
                       Padding(
-                        padding: EdgeInsets.fromLTRB(22, 18, 22, 0),
-                        child: Row(
-                          children: [
-                            Text(
-                              L.t('快捷入口'),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.secondaryText,
-                              ),
-                            ),
-                            SizedBox(width: 8),
-                            Text(
-                              '书库与阅读记录',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: AppTheme.secondaryText.withValues(
-                                  alpha: 0.7,
-                                ),
-                              ),
-                            ),
-                            Spacer(),
-                            Text(
-                              '共 ${books.length} 本',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: AppTheme.secondaryText.withValues(
-                                  alpha: 0.7,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(20, 10, 20, 0),
+                        padding: EdgeInsets.fromLTRB(20, 0, 20, 0),
                         child: _quickSection(),
                       ),
                       if (recent != null)
@@ -395,11 +467,11 @@ class _HomePageState extends State<HomePage> {
               Positioned.fill(
                 child: DraggableScrollableSheet(
                   controller: _sheetController,
-                  initialChildSize: 0.5,
-                  minChildSize: 0.5,
+                  initialChildSize: _collapsedSheetSize,
+                  minChildSize: _collapsedSheetSize,
                   maxChildSize: _maxSheetSize,
                   snap: true,
-                  snapSizes: [0.5, _maxSheetSize],
+                  snapSizes: [_collapsedSheetSize, _maxSheetSize],
                   builder: (ctx, scrollController) =>
                       _libraryDrawer(books, compact, scrollController),
                 ),
@@ -417,31 +489,72 @@ class _HomePageState extends State<HomePage> {
     final items = [
       (mode: 'favorites', icon: Icons.favorite_border, label: '我的喜爱'),
       (mode: 'added', icon: Icons.fiber_new_outlined, label: '最近添加'),
-      (mode: 'viewed', icon: Icons.history, label: '最近阅读'),
+      (mode: 'viewed', icon: Icons.history, label: '阅读记录'),
       (mode: 'trash', icon: Icons.delete_outline, label: '回收站'),
     ];
     return LayoutBuilder(
       builder: (ctx, c) {
-        final columns = c.maxWidth >= 700 ? 4 : 2;
-        return GridView(
-          shrinkWrap: true,
-          physics: NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisExtent: 70,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-          ),
-          children: [
-            for (final item in items)
-              _quickCard(
-                mode: item.mode,
-                icon: item.icon,
-                label: item.label,
-                count: _count(item.mode),
+        final oneRow = c.maxWidth >= 700;
+        final rows = oneRow
+            ? [items]
+            : [items.sublist(0, 2), items.sublist(2, 4)];
+        return Container(
+          key: const ValueKey('quick-entry-card'),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.divider.withValues(alpha: 0.85)),
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.shadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
-          ],
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var row = 0; row < rows.length; row++) ...[
+                  if (row > 0)
+                    Divider(
+                      height: 0.8,
+                      thickness: 0.8,
+                      indent: 13,
+                      endIndent: 13,
+                      color: AppTheme.divider.withValues(alpha: 0.75),
+                    ),
+                  SizedBox(
+                    height: oneRow ? 68 : 74,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < rows[row].length; i++) ...[
+                          if (i > 0)
+                            Container(
+                              width: 0.8,
+                              height: 34,
+                              color: AppTheme.divider.withValues(alpha: 0.7),
+                            ),
+                          Expanded(
+                            child: _quickCard(
+                              mode: rows[row][i].mode,
+                              icon: rows[row][i].icon,
+                              label: rows[row][i].label,
+                              count: _count(rows[row][i].mode),
+                              compactCell: oneRow,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         );
       },
     );
@@ -453,168 +566,170 @@ class _HomePageState extends State<HomePage> {
         : _recentChapterTitle;
     final percent = (book.progress * 100).clamp(0, 100);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.auto_stories_outlined,
-                size: 17,
-                color: AppTheme.accent,
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+      child: LayoutBuilder(
+        builder: (ctx, constraints) {
+          final narrow = constraints.maxWidth < 620;
+          final veryNarrow = constraints.maxWidth < 360;
+          final coverWidth = veryNarrow ? 68.0 : (narrow ? 80.0 : 92.0);
+          final coverHeight = coverWidth / 0.72;
+          final cardHeight = coverHeight + 30;
+          return Container(
+            key: const ValueKey('recent-reading-card'),
+            height: cardHeight,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: AppTheme.divider.withValues(alpha: 0.85),
               ),
-              const SizedBox(width: 7),
-              Text(
-                '继续阅读',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.secondaryText,
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.shadow,
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '上次读到这里',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: AppTheme.secondaryText.withValues(alpha: 0.65),
-                ),
-              ),
-              const Spacer(),
-              Text(
-                percent <= 0 ? '未开始' : '已读 ${percent.toStringAsFixed(0)}%',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: AppTheme.secondaryText.withValues(alpha: 0.7),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          LayoutBuilder(
-            builder: (ctx, constraints) {
-              final narrow = constraints.maxWidth < 620;
-              final coverWidth = narrow ? 54.0 : 64.0;
-              return Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.surface.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppTheme.divider.withValues(alpha: 0.9),
+              ],
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => _openReader(book),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    narrow ? 14 : 16,
+                    15,
+                    narrow ? 14 : 16,
+                    15,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.shadow.withValues(alpha: 0.55),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => _openReader(book),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        narrow ? 12 : 14,
-                        narrow ? 12 : 14,
-                        narrow ? 12 : 16,
-                        narrow ? 12 : 14,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: coverWidth,
+                        height: coverHeight,
+                        child: BookCover(
+                          book: book,
+                          radius: 12,
+                          titleSize: narrow ? 11 : 12,
+                          showProgress: false,
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: coverWidth,
-                            child: BookCover(
-                              book: book,
-                              titleSize: narrow ? 8.5 : 10,
-                              showProgress: false,
-                            ),
-                          ),
-                          SizedBox(width: narrow ? 12 : 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  book.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: narrow ? 15 : 17,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.primaryText,
+                      SizedBox(width: narrow ? 13 : 16),
+                      Expanded(
+                        child: SizedBox(
+                          height: coverHeight,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.auto_stories_outlined,
+                                    size: 14,
+                                    color: AppTheme.accent,
                                   ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  '读到：$chapter',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: narrow ? 11 : 12,
-                                    color: AppTheme.secondaryText,
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    '继续阅读',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.accent,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(3),
-                                        child: LinearProgressIndicator(
-                                          value: book.progress
-                                              .clamp(0.0, 1.0)
-                                              .toDouble(),
-                                          minHeight: 3,
-                                          backgroundColor: AppTheme.divider
-                                              .withValues(alpha: 0.55),
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                AppTheme.accent,
-                                              ),
-                                        ),
+                                  const Spacer(),
+                                  Text(
+                                    percent <= 0
+                                        ? '未开始'
+                                        : '已读 ${percent.toStringAsFixed(0)}%',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: AppTheme.secondaryText.withValues(
+                                        alpha: 0.76,
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      '${percent.toStringAsFixed(0)}%',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: AppTheme.accent,
+                                  ),
+                                ],
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    book.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: narrow ? 18.5 : 20,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.15,
+                                      color: AppTheme.primaryText,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '读到：$chapter',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: narrow ? 12 : 12.5,
+                                      height: 1.3,
+                                      color: AppTheme.secondaryText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(3),
+                                      child: LinearProgressIndicator(
+                                        value: book.progress
+                                            .clamp(0.0, 1.0)
+                                            .toDouble(),
+                                        minHeight: 4,
+                                        backgroundColor: AppTheme.divider
+                                            .withValues(alpha: 0.55),
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                              AppTheme.accent,
+                                            ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    width: 26,
+                                    height: 26,
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.accent.withValues(
+                                        alpha: 0.10,
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.arrow_forward_rounded,
+                                      size: 14,
+                                      color: AppTheme.accent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                          SizedBox(width: narrow ? 8 : 14),
-                          Container(
-                            width: narrow ? 34 : 38,
-                            height: narrow ? 34 : 38,
-                            decoration: BoxDecoration(
-                              color: AppTheme.accent.withValues(alpha: 0.1),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.arrow_forward_rounded,
-                              size: narrow ? 18 : 20,
-                              color: AppTheme.accent,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -663,55 +778,67 @@ class _HomePageState extends State<HomePage> {
     required IconData icon,
     required String label,
     required int count,
+    required bool compactCell,
   }) {
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
       onTap: () => _openList(mode),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-        decoration: BoxDecoration(
-          color: AppTheme.subtleCanvas,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: AppTheme.accent.withValues(alpha: 0.09),
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(icon, size: 18, color: AppTheme.accent),
+      child: LayoutBuilder(
+        builder: (ctx, c) {
+          final tight = c.maxWidth < 175;
+          return Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: tight ? 10 : 13,
+              vertical: 10,
             ),
-            SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    L.t(label),
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.primaryText,
-                    ),
+            child: Row(
+              children: [
+                Container(
+                  width: tight ? 28 : 32,
+                  height: tight ? 28 : 32,
+                  decoration: BoxDecoration(
+                    color: AppTheme.accent.withValues(alpha: 0.085),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    '$count 本',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: AppTheme.secondaryText,
-                    ),
+                  child: Icon(
+                    icon,
+                    size: tight || compactCell ? 17 : 18,
+                    color: AppTheme.accent,
                   ),
-                ],
-              ),
+                ),
+                SizedBox(width: tight ? 8 : 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        L.t(label),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: tight ? 12 : 13,
+                          fontWeight: FontWeight.w600,
+                          height: 1.1,
+                          color: AppTheme.primaryText,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '$count 本',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          height: 1.1,
+                          color: AppTheme.secondaryText.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            Icon(Icons.chevron_right, size: 17, color: AppTheme.secondaryText),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -724,6 +851,7 @@ class _HomePageState extends State<HomePage> {
     ScrollController controller,
   ) {
     return Container(
+      key: const ValueKey('library-drawer'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppTheme.surface,
@@ -732,8 +860,8 @@ class _HomePageState extends State<HomePage> {
         boxShadow: [
           BoxShadow(
             color: AppTheme.shadow,
-            blurRadius: 18,
-            offset: Offset(0, -4),
+            blurRadius: 12,
+            offset: const Offset(0, -2),
           ),
         ],
       ),
@@ -755,10 +883,14 @@ class _HomePageState extends State<HomePage> {
                   SliverFillRemaining(hasScrollBody: false, child: _emptyView())
                 else
                   SliverPadding(
-                    padding: EdgeInsets.fromLTRB(20, 4, 20, 24),
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, 112),
                     sliver: SliverGrid(
                       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: compact ? 118.0 : 190.0,
+                        // 小书库用稍大的封面，避免抽屉里只排一行、下半截空荡；
+                        // 书多时再回到紧凑的四列。
+                        maxCrossAxisExtent: compact
+                            ? (books.length <= 6 ? 142.0 : 118.0)
+                            : 190.0,
                         mainAxisSpacing: compact ? 14 : 22,
                         crossAxisSpacing: compact ? 12 : 20,
                         childAspectRatio: compact ? 0.58 : 0.62,
@@ -779,45 +911,37 @@ class _HomePageState extends State<HomePage> {
 
   Widget _drawerHeader(int count) {
     return Container(
-      height: 52,
+      height: 56,
       color: AppTheme.surface,
       child: Column(
         children: [
           Container(
-            margin: EdgeInsets.only(top: 9),
-            width: 38,
+            margin: EdgeInsets.only(top: 8),
+            width: 36,
             height: 4,
             decoration: BoxDecoration(
-              color: AppTheme.primaryText.withValues(alpha: 0.22),
+              color: AppTheme.primaryText.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(22, 10, 22, 6),
+            padding: EdgeInsets.fromLTRB(20, 9, 20, 5),
             child: Row(
               children: [
                 Text(
                   L.t('全部书籍'),
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.secondaryText,
+                    color: AppTheme.primaryText.withValues(alpha: 0.9),
                   ),
                 ),
-                SizedBox(width: 6),
+                SizedBox(width: 7),
                 Text(
-                  '$count',
+                  '$count 本',
                   style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.secondaryText,
-                  ),
-                ),
-                Spacer(),
-                Text(
-                  '上拉查看全部',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: AppTheme.secondaryText.withValues(alpha: 0.7),
+                    fontSize: 11,
+                    color: AppTheme.secondaryText.withValues(alpha: 0.68),
                   ),
                 ),
               ],
@@ -836,7 +960,7 @@ class _HomePageState extends State<HomePage> {
           context: context,
           builder: (ctx) => AlertDialog(
             backgroundColor: AppTheme.surface,
-            title: Text(L.t('从书库删除'), style: TextStyle(fontSize: 16)),
+            title: Text(L.t('本书库删除'), style: TextStyle(fontSize: 16)),
             content: Text('《${book.title}》将移入回收站，原文件不会被删除。'),
             actions: [
               TextButton(
@@ -962,7 +1086,7 @@ class _HomePageState extends State<HomePage> {
           ),
           SizedBox(height: 6),
           Text(
-            '点右上角 + 从本地、文件夹或 OneDrive 导入电子书',
+            '点右上角 + 从本地、文件夹或坚果云导入电子书',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12,

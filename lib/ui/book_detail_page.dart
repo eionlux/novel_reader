@@ -3,17 +3,18 @@ import 'package:flutter/material.dart';
 import '../models/book.dart';
 import '../services/book_parser.dart';
 import '../services/library_service.dart';
+import '../services/nutstore_service.dart';
 import '../services/shelf_service.dart';
 import 'app_theme.dart';
 import 'book_cover.dart';
-import 'reader_page.dart';
+import 'book_reader_page.dart';
 import 'shelf_picker.dart';
 import 'strings.dart';
 
 /// 书籍详情：封面、信息、加入书架、开始阅读
 class BookDetailPage extends StatefulWidget {
   final Book book;
-  BookDetailPage({super.key, required this.book});
+  const BookDetailPage({super.key, required this.book});
 
   @override
   State<BookDetailPage> createState() => _BookDetailPageState();
@@ -23,9 +24,18 @@ class _BookDetailPageState extends State<BookDetailPage> {
   final LibraryService _lib = LibraryService.instance;
 
   Future<void> _openReader() async {
+    final error = await NutstoreService.instance.prepareForReading(widget.book);
+    if (!mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    if (!mounted) return;
     await Navigator.of(
       context,
-    ).push(MaterialPageRoute(builder: (_) => ReaderPage(book: widget.book)));
+    ).push(MaterialPageRoute(builder: (_) => BookReaderPage(book: widget.book)));
     if (mounted) setState(() {});
   }
 
@@ -85,7 +95,10 @@ class _BookDetailPageState extends State<BookDetailPage> {
                   builder: (ctx) => AlertDialog(
                     backgroundColor: AppTheme.surface,
                     title: Text(L.t('永久删除'), style: TextStyle(fontSize: 16)),
-                    content: Text('《${book.title}》会从索引永久移除，${L.t('该操作不可撤销')}。'),
+                    content: Text(
+                      '《${book.title}》会从本地书库永久移除；如果连接了坚果云，'
+                      '同步时也会删除云端的正文文件。${L.t('该操作不可撤销')}。',
+                    ),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.of(ctx).pop(false),

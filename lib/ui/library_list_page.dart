@@ -9,7 +9,7 @@ import 'strings.dart';
 
 /// 首页二级页：我的最爱 / 最近添加 / 最近阅读 / 回收站
 class LibraryListPage extends StatefulWidget {
-  LibraryListPage({super.key, required this.mode});
+  const LibraryListPage({super.key, required this.mode});
 
   /// favorites / added / viewed / trash
   final String mode;

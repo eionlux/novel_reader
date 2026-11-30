@@ -10,7 +10,9 @@ import '../models/book.dart';
 import '../reader/paginator.dart';
 import '../services/bookmark_service.dart';
 import '../services/library_service.dart';
+import '../services/nutstore_service.dart';
 import '../services/reader_settings.dart';
+import '../services/reading_stats_service.dart';
 import 'page_flip.dart';
 import 'reader_paper.dart';
 import 'reader_sheets.dart';
@@ -24,7 +26,8 @@ class ReaderPage extends StatefulWidget {
   State<ReaderPage> createState() => _ReaderPageState();
 }
 
-class _ReaderPageState extends State<ReaderPage> {
+class _ReaderPageState extends State<ReaderPage>
+    with WidgetsBindingObserver {
   final LibraryService _lib = LibraryService.instance;
 
   List<Chapter> _chapters = const [];
@@ -39,6 +42,12 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _wantLastPage = false;
   bool _chrome = false;
   bool _forward = true;
+  bool _animateFlip = false;
+  Timer? _layoutCommitTimer;
+  Timer? _precacheTimer;
+  double _lastLayoutW = 0;
+  double _lastLayoutH = 0;
+  ReaderSettings? _pendingSettings;
 
   final Map<String, List<TextPage>> _pageCache = {};
   Timer? _saveTimer;
@@ -59,6 +68,7 @@ class _ReaderPageState extends State<ReaderPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _initBattery();
     _clock = DateTime.now();
@@ -70,8 +80,12 @@ class _ReaderPageState extends State<ReaderPage> {
   Future<void> _load() async {
     final settings = await ReaderSettings.load();
     await _applyImmersive(settings);
+    // 先对一下云端进度：别的设备读得更远就用它的位置，最多等 2 秒。
+    await NutstoreService.instance
+        .refreshProgress(widget.book)
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
     final chapters = await _lib.chaptersFor(widget.book);
-    await BookmarkService.instance.loadFor(_lib.account);
+    await BookmarkService.instance.load();
     if (!mounted) return;
     setState(() {
       _settings = settings;
@@ -85,6 +99,18 @@ class _ReaderPageState extends State<ReaderPage> {
       _marks = BookmarkService.instance.forBook(widget.book.id);
     });
     unawaited(_lib.touchOpened(widget.book));
+    ReadingStatsService.instance.startSession(widget.book);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      ReadingStatsService.instance.endSession();
+    } else if (state == AppLifecycleState.resumed && _ready) {
+      ReadingStatsService.instance.startSession(widget.book);
+    }
   }
 
   Future<void> _applyImmersive(ReaderSettings settings) async {
@@ -93,11 +119,9 @@ class _ReaderPageState extends State<ReaderPage> {
         defaultTargetPlatform != TargetPlatform.iOS) {
       return;
     }
-    await SystemChrome.setEnabledSystemUIMode(
-      settings.immersive
-          ? SystemUiMode.immersiveSticky
-          : SystemUiMode.edgeToEdge,
-    );
+    // 阅读页固定全屏沉浸：隐藏系统状态栏与底部导航小白条，
+    // 正文与底部信息行直接利用整屏高度。
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   Future<void> _initBattery() async {
@@ -133,7 +157,13 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    ReadingStatsService.instance.endSession();
     _saveTimer?.cancel();
+    _layoutCommitTimer?.cancel();
+    _precacheTimer?.cancel();
+    final pending = _pendingSettings;
+    if (pending != null) unawaited(pending.save());
     _clockTimer?.cancel();
     final batterySub = _batterySub;
     if (batterySub != null) unawaited(batterySub.cancel());
@@ -142,14 +172,16 @@ class _ReaderPageState extends State<ReaderPage> {
             defaultTargetPlatform == TargetPlatform.iOS)) {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
-    unawaited(_saveNow());
+    // 退出阅读页先把位置落盘，再立刻把索引推上云端，
+    // 另一台设备下次同步就能接着这里读。
+    unawaited(_saveNow().then((_) => NutstoreService.instance.pushNow()));
     super.dispose();
   }
 
   // ───────────────────────── 排版与翻页 ─────────────────────────
 
   double get _pagePadTop => math.max(10.0, _settings.marginV * 0.45);
-  double get _pagePadBottom => math.max(6.0, _settings.marginV * 0.25);
+  double get _pagePadBottom => math.max(8.0, _settings.marginV * 0.3);
 
   void _syncLayout(double width, double height) {
     if (_chapters.isEmpty) return;
@@ -165,6 +197,9 @@ class _ReaderPageState extends State<ReaderPage> {
       height.toStringAsFixed(1),
     ].join('|');
 
+    // 拖动字号/行高/边距时不要逐 tick 应用：真实 Windows 环境里
+    // 「新字号的第一次整章排版」约 20–32ms（同一字号复排只要 0.2–0.5ms），
+    // 逐 tick 应用会把帧预算吃光。设置变更由 _handleSettingsChanged 去抖提交。
     final pages = _pageCache.putIfAbsent(
       key,
       () => paginate(
@@ -175,6 +210,9 @@ class _ReaderPageState extends State<ReaderPage> {
       ),
     );
     _pages = pages;
+    _lastLayoutW = width;
+    _lastLayoutH = height;
+    _schedulePrecache();
 
     if (key != _pageKey) {
       _pageKey = key;
@@ -188,6 +226,47 @@ class _ReaderPageState extends State<ReaderPage> {
 
   int _currentPageSafe() =>
       _pageIndex.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
+
+  /// 当前章排好后，趁空闲把相邻章节的页表先排进缓存。
+  /// 翻到下一/上一章时直接命中缓存，避免翻页动画期间出现 20–32ms 的整章排版卡顿。
+  void _schedulePrecache() {
+    _precacheTimer?.cancel();
+    _precacheTimer = Timer(const Duration(milliseconds: 420), _precacheNeighbor);
+  }
+
+  String _layoutKeyFor(int chapterIndex, double width, double height) => [
+    chapterIndex,
+    _settings.fontSize,
+    _settings.lineHeight,
+    _settings.fontFamily,
+    _settings.marginH,
+    _settings.marginV,
+    width.toStringAsFixed(1),
+    height.toStringAsFixed(1),
+  ].join('|');
+
+  void _precacheNeighbor() {
+    if (!mounted || _chapters.isEmpty || _lastLayoutW <= 0) return;
+    final width = _lastLayoutW;
+    final height = _lastLayoutH;
+    for (final i in [_chapterIndex + 1, _chapterIndex - 1]) {
+      if (i < 0 || i >= _chapters.length) continue;
+      final key = _layoutKeyFor(i, width, height);
+      if (_pageCache.containsKey(key)) continue;
+      _pageCache[key] = paginate(
+        text: _chapters[i].text,
+        style: _settings.textStyle,
+        width: width - _settings.marginH * 2,
+        height: height - _pagePadTop - _pagePadBottom,
+      );
+      if (_pageCache.length > 48) {
+        _pageCache.removeWhere((k, _) => k != key && k != _pageKey);
+      }
+      // 一次只排一章，剩下的交给下一个空闲 tick，别长时间占住 UI 线程。
+      _precacheTimer = Timer(const Duration(milliseconds: 140), _precacheNeighbor);
+      return;
+    }
+  }
 
   int _currentCharOffset() {
     if (_pages.isEmpty) return 0;
@@ -208,6 +287,13 @@ class _ReaderPageState extends State<ReaderPage> {
   void _goChapter(int index, {int charOffset = 0, bool lastPage = false}) {
     if (_chapters.isEmpty) return;
     if (index < 0 || index >= _chapters.length) return;
+    _markFlip();
+    _layoutCommitTimer?.cancel();
+    _precacheTimer?.cancel();
+    if (_pendingSettings != null) {
+      _settings = _pendingSettings!;
+      _pendingSettings = null;
+    }
     setState(() {
       _chapterIndex = index;
       _anchorChar = charOffset;
@@ -218,10 +304,20 @@ class _ReaderPageState extends State<ReaderPage> {
     _scheduleSave();
   }
 
+  /// 标记「这一帧的页码变化是用户翻页」，让翻页容器播放动画；
+  /// 布局/字号变化引起的页码变化不播放动画。
+  void _markFlip() {
+    _animateFlip = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _animateFlip = false;
+    });
+  }
+
   void _nextPage() {
     if (_pages.isEmpty) return;
     _forward = true;
     if (_pageIndex < _pages.length - 1) {
+      _markFlip();
       setState(() {
         _pageIndex++;
         _anchorChar = _pages[_pageIndex].start;
@@ -230,6 +326,7 @@ class _ReaderPageState extends State<ReaderPage> {
       return;
     }
     if (_pageIndex == _pages.length - 1) {
+      _markFlip();
       setState(() => _pageIndex = _pages.length); // 末页：本章完卡片
       return;
     }
@@ -247,6 +344,7 @@ class _ReaderPageState extends State<ReaderPage> {
       final target = _pageIndex >= _pages.length
           ? _pages.length - 1
           : _pageIndex - 1;
+      _markFlip();
       setState(() {
         _pageIndex = target;
         _anchorChar = _pages[target].start;
@@ -381,27 +479,64 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   void _openSettings() {
-    showReaderSettingsSheet(
-      context,
-      initial: _settings,
-      onChanged: (next) {
-        setState(() => _settings = next);
-        unawaited(_applyImmersive(next));
-        unawaited(next.save());
-      },
+    unawaited(
+      showReaderSettingsSheet(
+        context,
+        initial: _settings,
+        onChanged: _handleSettingsChanged,
+        onCommit: _commitPendingSettings,
+      ).whenComplete(_commitPendingSettings),
     );
   }
 
   void _openQuickOptions() {
-    showQuickOptionsSheet(
-      context,
-      initial: _settings,
-      onChanged: (next) {
-        setState(() => _settings = next);
-        unawaited(_applyImmersive(next));
-        unawaited(next.save());
-      },
+    unawaited(
+      showQuickOptionsSheet(
+        context,
+        initial: _settings,
+        onChanged: _handleSettingsChanged,
+        onCommit: _commitPendingSettings,
+      ).whenComplete(_commitPendingSettings),
     );
+  }
+
+  static bool _typographyChanged(ReaderSettings a, ReaderSettings b) =>
+      a.fontSize != b.fontSize ||
+      a.lineHeight != b.lineHeight ||
+      a.marginH != b.marginH ||
+      a.marginV != b.marginV ||
+      a.fontFamily != b.fontFamily;
+
+  /// 字号/行高/边距/字体的改动会让整章重新排版（新字号首次排版 20–32ms），
+  /// 拖动滑杆时每个 tick 都提交会掉帧。这类改动合并到手势停顿或面板关闭时一次提交；
+  /// 皮肤、翻页风格等不影响排版的改动仍然即时生效。
+  void _handleSettingsChanged(ReaderSettings next) {
+    final prev = _pendingSettings ?? _settings;
+    _pendingSettings = next;
+    _layoutCommitTimer?.cancel();
+    if (_typographyChanged(prev, next)) {
+      _layoutCommitTimer = Timer(
+        const Duration(milliseconds: 160),
+        _commitPendingSettings,
+      );
+      return;
+    }
+    _commitPendingSettings();
+  }
+
+  void _commitPendingSettings() {
+    _layoutCommitTimer?.cancel();
+    _precacheTimer?.cancel();
+    final next = _pendingSettings;
+    if (next == null || !mounted) return;
+    _pendingSettings = null;
+    setState(() {
+      _anchorChar = _currentCharOffset();
+      _settings = next;
+      _pageKey = '';
+    });
+    unawaited(_applyImmersive(next));
+    unawaited(next.save());
   }
 
   void _openSearch() {
@@ -431,18 +566,20 @@ class _ReaderPageState extends State<ReaderPage> {
           chapterTitle: chapter.title,
           snippet: _bookmarkSnippet(chapter.text, offset),
         );
-        if (mounted)
+        if (mounted) {
           setState(
             () => _marks = BookmarkService.instance.forBook(widget.book.id),
           );
+        }
         _toast('已添加书签');
       },
       onDelete: (mark) async {
         await BookmarkService.instance.remove(mark.id);
-        if (mounted)
+        if (mounted) {
           setState(
             () => _marks = BookmarkService.instance.forBook(widget.book.id),
           );
+        }
       },
       onJump: (mark) => _goChapter(
         mark.chapter.clamp(0, _chapters.length - 1),
@@ -483,14 +620,14 @@ class _ReaderPageState extends State<ReaderPage> {
 
   /// 第二层：内容层（章节标题 + 正文 + 底部状态栏）
   Widget _contentLayer(ReaderSkin skin) {
-    final topPad = MediaQuery.paddingOf(context).top;
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
     return Column(
       children: [
-        SizedBox(height: topPad),
+        const SizedBox(height: 10),
         SizedBox(
-          height: 26,
-          child: Center(
+          height: 24,
+          child: Align(
+            // 居左：挖孔屏的摄像头在顶部正中，居中的章节名会被挡住。
+            alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
@@ -517,8 +654,9 @@ class _ReaderPageState extends State<ReaderPage> {
         if (_settings.showStatusBar)
           SizedBox(height: 24, child: _statusRow(skin))
         else
-          SizedBox(height: 6),
-        SizedBox(height: bottomPad),
+          const SizedBox(height: 4),
+        // 系统导航栏已隐藏：底部信息行距屏幕底边仅留 2px。
+        const SizedBox(height: 2),
       ],
     );
   }
@@ -566,6 +704,7 @@ class _ReaderPageState extends State<ReaderPage> {
         forward: _forward,
         duration: _settings.pageTurnDuration,
         backgroundColor: skin.background,
+        animate: _animateFlip,
         child: content,
       ),
     );

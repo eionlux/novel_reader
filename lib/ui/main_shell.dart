@@ -1,24 +1,30 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
+import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/app_settings.dart';
-import '../services/auth_service.dart';
+import '../services/book_parser.dart';
+import '../services/cloud_account_service.dart';
 import '../services/cover_service.dart';
 import '../services/library_service.dart';
-import '../services/one_drive_service.dart';
+import '../services/nutstore_service.dart';
 import '../services/open_file_service.dart';
+import '../services/reading_stats_service.dart';
 import '../services/shelf_service.dart';
 import 'app_theme.dart';
+import 'book_search_page.dart';
+import 'glass/glass_nav_bar.dart';
+import 'glass/liquid_glass.dart';
 import 'home_page.dart';
-import 'reader_page.dart';
+import 'book_reader_page.dart';
 import 'settings_page.dart';
 import 'shelf_page.dart';
-import 'strings.dart';
 
-/// 主框架：底部三栏导航（首页 / 书架 / 设置）
+/// 主框架：底部四栏导航（首页 / 书架 / 寻书 / 设置）
 class MainShell extends StatefulWidget {
   const MainShell({super.key, this.onBootSettled});
 
@@ -29,95 +35,49 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell>
-    with SingleTickerProviderStateMixin {
+class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   int _index = 0;
   bool _ready = false;
   String? _bootError;
   final AppSettings _settings = AppSettings.instance;
 
-  final ValueNotifier<double> _lensSlot = ValueNotifier<double>(0);
-  late final AnimationController _lensAnim;
-  double _lensAnimBegin = 0;
-  double _lensAnimTarget = 0;
-  double _dragStartSlot = 0;
-  double _dragDistance = 0;
-  double _navItemWidth = 0;
-  bool _draggingLens = false;
-
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _settings.addListener(_onSettingsChanged);
-    _lensAnim = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: 260),
-    )..addListener(_onLensTick);
     _boot();
   }
 
-  void _onLensTick() {
-    final t = Curves.easeOutCubic.transform(_lensAnim.value);
-    _lensSlot.value = _lensAnimBegin + (_lensAnimTarget - _lensAnimBegin) * t;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!AppSettings.instance.autoSync || !NutstoreService.instance.connected) {
+      return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      // 回到前台先拉一次云端索引，另一台设备的新进度才能覆盖本地。
+      unawaited(_autoSync());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      // 退到后台立刻把本地进度写回，别等防抖计时器。
+      unawaited(NutstoreService.instance.pushNow());
+    }
   }
 
   void _onSettingsChanged() {
     if (mounted) setState(() {});
   }
 
-  void _startLensDrag(DragStartDetails details) {
-    _lensAnim.stop();
-    _dragStartSlot = _lensSlot.value;
-    _dragDistance = 0;
-    setState(() => _draggingLens = true);
-    HapticFeedback.selectionClick();
-  }
-
-  void _updateLensDrag(DragUpdateDetails details) {
-    if (_navItemWidth <= 0) return;
-    _dragDistance += details.delta.dx;
-    _lensSlot.value = (_dragStartSlot + _dragDistance / _navItemWidth).clamp(
-      0.0,
-      2.0,
-    );
-  }
-
-  void _endLensDrag([DragEndDetails? details]) {
-    if (!_draggingLens) return;
-    final target = _lensSlot.value.roundToDouble();
-    final nextIndex = target.toInt();
-    final changed = nextIndex != _index;
-    setState(() {
-      _draggingLens = false;
-      if (changed) _index = nextIndex;
-    });
-    if (changed) HapticFeedback.selectionClick();
-    _animateLensTo(target);
-  }
-
   void _selectTab(int index) {
-    final changed = index != _index;
-    setState(() {
-      _index = index;
-      _draggingLens = false;
-    });
-    if (changed) HapticFeedback.selectionClick();
-    _animateLensTo(index.toDouble());
-  }
-
-  void _animateLensTo(double target) {
-    if ((target - _lensSlot.value).abs() < 0.001) return;
-    _lensAnim.stop();
-    _lensAnimBegin = _lensSlot.value;
-    _lensAnimTarget = target;
-    _lensAnim.forward(from: 0);
+    if (index == _index) return;
+    setState(() => _index = index);
+    HapticFeedback.selectionClick();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettingsChanged);
-    _lensAnim.dispose();
-    _lensSlot.dispose();
     OpenFileService.instance.dispose();
     super.dispose();
   }
@@ -125,12 +85,11 @@ class _MainShellState extends State<MainShell>
   Future<void> _boot() async {
     try {
       await AppSettings.instance.load();
-      final auth = AuthService.instance;
-      await auth.ensureLoaded();
       await ShelfService.instance.load();
-      await LibraryService.instance.loadFor(auth.currentAccount);
+      await LibraryService.instance.load();
+      await ReadingStatsService.instance.load();
       await _normalizeShelfIds();
-      await OneDriveService.instance.load();
+      await NutstoreService.instance.load();
       if (mounted) setState(() => _ready = true);
       widget.onBootSettled?.call();
 
@@ -145,10 +104,8 @@ class _MainShellState extends State<MainShell>
         unawaited(_openExternal(path));
       });
 
-      // 启动后自动同步：先补齐云端书籍，再上传本地新增
-      if (AppSettings.instance.autoSync &&
-          OneDriveService.instance.connected &&
-          OneDriveService.instance.available) {
+      // 启动后自动同步：拉云端索引合并书架，校验文件，上传本地新增并写回索引
+      if (AppSettings.instance.autoSync && NutstoreService.instance.connected) {
         unawaited(_autoSync());
       }
     } catch (error) {
@@ -182,7 +139,9 @@ class _MainShellState extends State<MainShell>
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(
-          SnackBar(content: Text('无法打开这个文件，支持 TXT / EPUB / MOBI / AZW3')),
+          SnackBar(
+            content: Text('无法打开这个文件。支持 $kFormatDescription；$kFormatHint'),
+          ),
         );
       return;
     }
@@ -194,17 +153,14 @@ class _MainShellState extends State<MainShell>
     if (!mounted) return;
     await Navigator.of(
       context,
-    ).push(MaterialPageRoute<void>(builder: (_) => ReaderPage(book: book)));
+    ).push(MaterialPageRoute<void>(builder: (_) => BookReaderPage(book: book)));
   }
 
   Future<void> _autoSync() async {
-    final lib = LibraryService.instance;
     try {
-      final drive = OneDriveService.instance;
-      await drive.downloadMissing();
-      await lib.scanBooksFolder();
-      await CoverService.instance.ensureCovers();
-      await drive.uploadBooks();
+      await CloudAccountService.instance.ensureFresh();
+      await NutstoreService.instance.syncNow();
+      if (mounted) setState(() {});
     } catch (_) {}
   }
 
@@ -264,318 +220,86 @@ class _MainShellState extends State<MainShell>
         ),
       );
     }
+    // The prism shader path only has a backdrop to bend where the engine
+    // actually replays the layer behind a pane. On Windows it comes out a flat
+    // tint, so the frosted fallback is what the desktop build uses.
+    final glass =
+        ui.ImageFilter.isShaderFilterSupported &&
+        !Platform.isWindows &&
+        !kIsWeb;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: DecoratedBox(
-        decoration: BoxDecoration(gradient: AppTheme.backgroundGradient),
-        child: Column(
-          children: [
-            Expanded(
-              child: IndexedStack(
-                index: _index,
-                children: [HomePage(), ShelfPage(), SettingsPage()],
+      body: LiquidGlassHost(
+        enabled: glass,
+        child: DecoratedBox(
+          decoration: BoxDecoration(gradient: AppTheme.backgroundGradient),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: IndexedStack(
+                  index: _index,
+                  children: [
+                    HomePage(),
+                    ShelfPage(),
+                    BookSearchPage(),
+                    SettingsPage(),
+                  ],
+                ),
               ),
-            ),
-            _bottomNav(),
-          ],
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _bottomNav(glass),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _bottomNav() {
+  Widget _bottomNav(bool glass) {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final isNight = AppTheme.isNight;
-    final rimColor = isNight
-        ? Colors.white.withValues(alpha: 0.14)
-        : Colors.white.withValues(alpha: 0.72);
-    return SizedBox(
-      height: 82 + bottomInset,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(18, 8, 18, 10 + bottomInset),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 680),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(32),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.shadow,
-                    blurRadius: 30,
-                    offset: Offset(0, 12),
-                  ),
-                  BoxShadow(
-                    color: isNight
-                        ? Colors.white.withValues(alpha: 0.04)
-                        : Colors.white.withValues(alpha: 0.5),
-                    blurRadius: 2,
-                    offset: Offset(0, -1),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(32),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                  child: Container(
-                    height: 64,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(32),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          AppTheme.surface.withValues(
-                            alpha: isNight ? 0.78 : 0.9,
-                          ),
-                          AppTheme.surface.withValues(
-                            alpha: isNight ? 0.58 : 0.68,
-                          ),
-                        ],
-                      ),
-                      border: Border.all(color: rimColor),
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final itemWidth = constraints.maxWidth / 3;
-                        _navItemWidth = itemWidth;
-                        return Stack(
-                          children: [
-                            Positioned.fill(
-                              child: ValueListenableBuilder<double>(
-                                valueListenable: _lensSlot,
-                                builder: (context, slot, child) {
-                                  return Stack(
-                                    children: [
-                                      Positioned(
-                                        left: itemWidth * slot + 6,
-                                        top: 3,
-                                        width: itemWidth - 12,
-                                        height: 58,
-                                        child: IgnorePointer(
-                                          child: _glassLens(),
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                _navItem(
-                                  0,
-                                  Icons.home_outlined,
-                                  Icons.home,
-                                  L.t('首页'),
-                                ),
-                                _navItem(
-                                  1,
-                                  Icons.bookmarks_outlined,
-                                  Icons.bookmarks,
-                                  L.t('书架'),
-                                ),
-                                _navItem(
-                                  2,
-                                  Icons.settings_outlined,
-                                  Icons.settings,
-                                  L.t('设置'),
-                                ),
-                              ],
-                            ),
-                            Positioned.fill(
-                              child: ValueListenableBuilder<double>(
-                                valueListenable: _lensSlot,
-                                builder: (context, slot, child) {
-                                  return Stack(
-                                    children: [
-                                      Positioned(
-                                        left: itemWidth * slot + 6,
-                                        top: 3,
-                                        width: itemWidth - 12,
-                                        height: 58,
-                                        child: MouseRegion(
-                                          cursor: _draggingLens
-                                              ? SystemMouseCursors.grabbing
-                                              : SystemMouseCursors.grab,
-                                          child: GestureDetector(
-                                            behavior: HitTestBehavior.opaque,
-                                            onHorizontalDragStart:
-                                                _startLensDrag,
-                                            onHorizontalDragUpdate:
-                                                _updateLensDrag,
-                                            onHorizontalDragEnd: _endLensDrag,
-                                            onHorizontalDragCancel: () =>
-                                                _endLensDrag(),
-                                            child: const SizedBox.expand(),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        21,
+        8,
+        21,
+        bottomInset < 12 ? 12 : bottomInset,
       ),
-    );
-  }
-
-  /// 当前栏目上的一层透明玻璃罩：磨砂、边缘高光和顶部反光。
-  Widget _glassLens() {
-    final isNight = AppTheme.isNight;
-    final isPaper = AppTheme.isPaper;
-    final radius = 29.0;
-    final topColor = isNight
-        ? Colors.white.withValues(alpha: 0.15)
-        : Colors.white.withValues(alpha: 0.70);
-    final bottomColor = isNight
-        ? Colors.white.withValues(alpha: 0.055)
-        : AppTheme.divider.withValues(alpha: 0.50);
-    final rimColor = isNight
-        ? Colors.white.withValues(alpha: 0.22)
-        : (isPaper
-              ? const Color(0xFFB49B7E).withValues(alpha: 0.38)
-              : const Color(0xFFB8BCC4).withValues(alpha: 0.34));
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: [
-          BoxShadow(
-            color: isNight
-                ? Colors.black.withValues(alpha: 0.42)
-                : AppTheme.primaryText.withValues(
-                    alpha: isPaper ? 0.10 : 0.075,
-                  ),
-            blurRadius: 16,
-            offset: Offset(0, 5),
-          ),
-          BoxShadow(
-            color: isNight
-                ? Colors.white.withValues(alpha: 0.05)
-                : Colors.white.withValues(alpha: 0.5),
-            blurRadius: 1.5,
-            offset: Offset(0, -1),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [topColor, bottomColor],
-              ),
-              border: Border.all(color: rimColor, width: 1.2),
-            ),
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 14,
-                  top: 4,
-                  right: 14,
-                  child: Container(
-                    height: 16,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.white.withValues(alpha: isNight ? 0.12 : 0.45),
-                          Colors.white.withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  ),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 352),
+          child: SizedBox(
+            height: 62,
+            child: GlassNavBar(
+              glass: glass,
+              destinations: const [
+                GlassNavDestination(
+                  icon: Icons.home_outlined,
+                  activeIcon: Icons.home,
+                  label: '首页',
                 ),
-                Positioned(
-                  left: 10,
-                  right: 10,
-                  bottom: 2,
-                  child: Container(
-                    height: 10,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          AppTheme.primaryText.withValues(
-                            alpha: isNight ? 0.0 : 0.035,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                GlassNavDestination(
+                  icon: Icons.bookmarks_outlined,
+                  activeIcon: Icons.bookmarks,
+                  label: '书架',
+                ),
+                GlassNavDestination(
+                  icon: Icons.travel_explore_outlined,
+                  activeIcon: Icons.travel_explore,
+                  label: '寻书',
+                ),
+                GlassNavDestination(
+                  icon: Icons.settings_outlined,
+                  activeIcon: Icons.settings,
+                  label: '设置',
                 ),
               ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _navItem(int index, IconData icon, IconData activeIcon, String label) {
-    final active = _index == index;
-    final color = active ? AppTheme.accent : AppTheme.secondaryText;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: active,
-        label: label,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(27),
-            splashColor: AppTheme.accent.withValues(alpha: 0.07),
-            highlightColor: Colors.transparent,
-            hoverColor: Colors.transparent,
-            mouseCursor: SystemMouseCursors.click,
-            onTap: () => _selectTab(index),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedScale(
-                    scale: active ? 1.05 : 1.0,
-                    duration: Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    child: Icon(
-                      active ? activeIcon : icon,
-                      size: 22,
-                      color: color,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.15,
-                      color: color,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-                    ),
-                  ),
-                ],
-              ),
+              selectedIndex: _index,
+              onSelected: _selectTab,
             ),
           ),
         ),

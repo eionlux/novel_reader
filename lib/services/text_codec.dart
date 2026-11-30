@@ -3,6 +3,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:enough_convert/enough_convert.dart';
+
 /// 文本解码结果
 class DecodedText {
   final String text;
@@ -160,6 +162,11 @@ DecodedText decodeTextBytes(Uint8List bytes) {
   if (gbk != null) {
     return DecodedText(gbk, 'GBK/GB18030');
   }
+
+  // 非Windows（安卓等）：纯 Dart GBK 表解码，失败再放弃
+  try {
+    return DecodedText(const GbkCodec().decode(bytes), 'GBK');
+  } catch (_) {}
 
   // 最后兜底：允许损坏的 UTF-8
   return DecodedText(utf8.decode(bytes, allowMalformed: true), '未知(UTF-8 容错)');

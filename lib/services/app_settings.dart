@@ -31,9 +31,6 @@ class AppSettings extends ChangeNotifier {
   /// 同步时把云端有、本地没有的书下载下来
   bool syncDownload = true;
 
-  /// 当前同步数据源（当前只有 OneDrive）
-  String syncProvider = 'onedrive';
-
   /// 应用配色：mono / night / paper
   String palette = 'mono';
 
@@ -53,7 +50,6 @@ class AppSettings extends ChangeNotifier {
         palette = json['palette'] as String? ?? palette;
         autoSync = json['autoSync'] as bool? ?? autoSync;
         syncDownload = json['syncDownload'] as bool? ?? syncDownload;
-        syncProvider = json['syncProvider'] as String? ?? syncProvider;
       }
     } catch (_) {}
     await applyOrientation();
@@ -73,7 +69,6 @@ class AppSettings extends ChangeNotifier {
           'palette': palette,
           'autoSync': autoSync,
           'syncDownload': syncDownload,
-          'syncProvider': syncProvider,
         }),
       );
     } catch (_) {}

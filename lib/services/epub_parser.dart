@@ -86,8 +86,9 @@ class EpubParser {
       caseSensitive: false,
     ).allMatches(opf)) {
       final idref = _attr(m.group(0)!, 'idref');
-      if (idref != null && manifest.containsKey(idref))
+      if (idref != null && manifest.containsKey(idref)) {
         spine.add(manifest[idref]!);
+      }
     }
     if (spine.isEmpty) {
       // 没有 spine 就按 manifest 里的 html 文件顺序

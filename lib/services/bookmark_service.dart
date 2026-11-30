@@ -56,11 +56,11 @@ class BookmarkService {
 
   String get account => _account;
 
-  Future<void> loadFor(String account) async {
-    _account = account;
+  Future<void> load() async {
+    _account = 'library';
     _items = [];
     try {
-      final file = File(AppPaths.bookmarksFileFor(account));
+      final file = File(AppPaths.bookmarksFileFor(_account));
       if (await file.exists()) {
         final raw = jsonDecode(await file.readAsString());
         if (raw is List) {
@@ -68,6 +68,20 @@ class BookmarkService {
               .map((e) => Bookmark.fromJson(e as Map<String, dynamic>))
               .toList();
         }
+      } else {
+        final seenIds = <String>{};
+        for (final oldAccount in await AppPaths.legacyLocalAccounts()) {
+          final legacy = File(AppPaths.bookmarksFileFor(oldAccount));
+          if (!await legacy.exists()) continue;
+          final raw = jsonDecode(await legacy.readAsString());
+          if (raw is! List) continue;
+          for (final value in raw) {
+            if (value is! Map<String, dynamic>) continue;
+            final bookmark = Bookmark.fromJson(value);
+            if (seenIds.add(bookmark.id)) _items.add(bookmark);
+          }
+        }
+        if (_items.isNotEmpty) await _save();
       }
     } catch (_) {
       _items = [];

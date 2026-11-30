@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'app_paths.dart';
 import 'library_service.dart';
+import 'nutstore_service.dart';
 
 class Shelf {
   final String id;
@@ -105,6 +106,7 @@ class ShelfService extends ChangeNotifier {
         ).convert(shelves.map((s) => s.toJson()).toList()),
       );
     } catch (_) {}
+    NutstoreService.instance.markDirty();
     notifyListeners();
   }
 }

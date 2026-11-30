@@ -12,7 +12,7 @@ class BookCover extends StatelessWidget {
   final double titleSize;
   final bool showProgress;
 
-  BookCover({
+  const BookCover({
     super.key,
     required this.book,
     this.radius = 10,
@@ -36,7 +36,35 @@ class BookCover extends StatelessWidget {
           ],
         ),
         clipBehavior: Clip.antiAlias,
-        child: book.coverPath.isEmpty ? _fallbackCover() : _photoCover(context),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            book.coverPath.isEmpty ? _fallbackCover() : _photoCover(context),
+            if (book.cloudMissing)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.redAccent.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.cloud_off, size: 10, color: Colors.white),
+                      SizedBox(width: 3),
+                      Text(
+                        '文件缺失',
+                        style: TextStyle(fontSize: 8.5, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -46,11 +74,19 @@ class BookCover extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.file(
-          File(book.coverPath),
-          fit: BoxFit.cover,
-          cacheWidth: 700,
-          errorBuilder: (context, error, stackTrace) => _fallbackCover(),
+        LayoutBuilder(
+          builder: (ctx, c) {
+            // 按实际显示尺寸解码：书架小封面不再统一解 700px 大图，
+            // 滚动时省内存、省解码时间，明显减少掉帧。
+            final dpr = MediaQuery.devicePixelRatioOf(ctx);
+            final w = (c.maxWidth * dpr).ceil().clamp(64, 1080);
+            return Image.file(
+              File(book.coverPath),
+              fit: BoxFit.cover,
+              cacheWidth: w,
+              errorBuilder: (context, error, stackTrace) => _fallbackCover(),
+            );
+          },
         ),
         Positioned(
           left: 6,
@@ -158,7 +194,7 @@ class BookCover extends StatelessWidget {
                 color: ink.withValues(alpha: 0.86),
                 fontSize: titleSize,
                 height: 1.4,
-                fontFamily: 'KaiTi',
+                fontFamily: 'LXGWWenKai',
                 fontWeight: FontWeight.w600,
               ),
             ),

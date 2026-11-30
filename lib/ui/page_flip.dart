@@ -12,6 +12,11 @@ class PageFlipTransition extends StatefulWidget {
   final Duration duration;
   final Color backgroundColor;
 
+  /// 是否对这次 pageId 变化播放翻页动画。
+  /// 只有“用户主动翻页/跳章”才应为 true；字号、边距、窗口尺寸变化
+  /// 引起的重新分页不应播放整页动画。
+  final bool animate;
+
   const PageFlipTransition({
     super.key,
     required this.pageId,
@@ -20,6 +25,7 @@ class PageFlipTransition extends StatefulWidget {
     required this.forward,
     required this.duration,
     required this.backgroundColor,
+    this.animate = true,
   });
 
   @override
@@ -50,7 +56,9 @@ class _PageFlipTransitionState extends State<PageFlipTransition>
     super.didUpdateWidget(oldWidget);
     _controller.duration = widget.duration;
     if (oldWidget.pageId != widget.pageId) {
-      if (widget.style == 'none' || widget.duration == Duration.zero) {
+      if (!widget.animate ||
+          widget.style == 'none' ||
+          widget.duration == Duration.zero) {
         _controller.value = 1;
         _previous = null;
         _previousId = null;
@@ -298,21 +306,12 @@ class _PageFlipTransitionState extends State<PageFlipTransition>
             translation: Offset(-0.06 * sign * easeOut, 0),
             child: Opacity(opacity: 1 - easeInOut, child: oldPage),
           ),
-          Transform.translate(
-            offset: Offset(0, 0),
-            child: Transform.rotate(
-              angle: -0.06 * sign * (1 - easeOut),
-              alignment: sign > 0
-                  ? Alignment.bottomRight
-                  : Alignment.bottomLeft,
-              child: FractionalTranslation(
-                translation: Offset(
-                  0.26 * sign * (1 - easeOut),
-                  0.05 * (1 - easeOut),
-                ),
-                child: Opacity(opacity: easeOut, child: newPage),
-              ),
+          FractionalTranslation(
+            translation: Offset(
+              0.26 * sign * (1 - easeOut),
+              0.05 * (1 - easeOut),
             ),
+            child: Opacity(opacity: easeOut, child: newPage),
           ),
         ];
       default:

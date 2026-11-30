@@ -4,12 +4,18 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'services/app_settings.dart';
+import 'services/cloud_account_service.dart';
+import 'services/nutstore_account_sync.dart';
+import 'services/nutstore_service.dart';
 import 'ui/app_theme.dart';
 import 'ui/main_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppSettings.instance.load();
+  await CloudAccountService.instance.load();
+  await NutstoreService.instance.load();
+  NutstoreAccountSync.instance.start();
   runApp(const DanQingReaderApp());
 }
 
@@ -37,7 +43,6 @@ class _DanQingReaderAppState extends State<DanQingReaderApp> {
     if (!mounted) return;
     AppTheme.palette = switch (AppSettings.instance.palette) {
       'night' => AppPalette.night,
-      'paper' => AppPalette.paper,
       _ => AppPalette.mono,
     };
     setState(() {});
@@ -47,11 +52,10 @@ class _DanQingReaderAppState extends State<DanQingReaderApp> {
   Widget build(BuildContext context) {
     AppTheme.palette = switch (AppSettings.instance.palette) {
       'night' => AppPalette.night,
-      'paper' => AppPalette.paper,
       _ => AppPalette.mono,
     };
     return MaterialApp(
-      title: '丹青阅读',
+      title: 'Wisebook',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const _AppScrollBehavior(),
       theme: AppTheme.light,

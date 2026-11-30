@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -40,10 +41,41 @@ class AppPaths {
   static String get libraryFile =>
       Platform.isAndroid ? '$appData/library.json' : '$appData\\library.json';
 
-  /// 每个账户独立的书库索引；游客使用 guest。
+  /// 仅用于迁移旧版本地账户数据。
   static String libraryFileFor(String account) => Platform.isAndroid
       ? '$appData/library_$account.json'
       : '$appData\\library_$account.json';
+
+  /// 旧版本地账户名单，首次升级时把它们的书库合并进唯一书库。
+  static Future<List<String>> legacyLocalAccounts() async {
+    final accounts = <String>[];
+    try {
+      final session = File(sessionFile);
+      if (await session.exists()) {
+        final json = jsonDecode(await session.readAsString());
+        final current = json is Map ? json['username'] : null;
+        if (current is String && current.trim().isNotEmpty) {
+          accounts.add(current.trim());
+        }
+      }
+    } catch (_) {}
+    try {
+      final users = File(usersFile);
+      if (await users.exists()) {
+        final json = jsonDecode(await users.readAsString());
+        if (json is List) {
+          for (final value in json) {
+            if (value is Map && value['username'] is String) {
+              final name = (value['username'] as String).trim();
+              if (name.isNotEmpty) accounts.add(name);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    accounts.add('guest');
+    return accounts.toSet().toList();
+  }
 
   static String get usersFile =>
       Platform.isAndroid ? '$appData/users.json' : '$appData\\users.json';
@@ -61,11 +93,9 @@ class AppPaths {
   static String get shelvesFile =>
       Platform.isAndroid ? '$appData/shelves.json' : '$appData\\shelves.json';
 
-  /// OneDrive 网盘挂载点配置：只记录用户选择的本地已同步文件夹路径，
-  /// 或 Android SAF 授权的 content:// 目录。
-  static String get oneDriveMountFile => Platform.isAndroid
-      ? '$appData/onedrive_mount.json'
-      : '$appData\\onedrive_mount.json';
+  /// 坚果云 WebDAV 挂载配置：账号、应用密码、同步根目录。
+  static String get nutstoreFile =>
+      Platform.isAndroid ? '$appData/nutstore.json' : '$appData\\nutstore.json';
 
   /// 每个账户独立的书签文件。
   static String bookmarksFileFor(String account) => Platform.isAndroid
@@ -75,6 +105,11 @@ class AppPaths {
   /// 封面图缓存目录（从 EPUB/MOBI 提取，或同名 sidecar 图片）。
   static String get coversDir =>
       Platform.isAndroid ? '$appData/covers' : '$appData\\covers';
+
+  /// 阅读历史统计：每本书累计时长、次数、最近阅读，以及每日时长。
+  static String get readingStatsFile => Platform.isAndroid
+      ? '$appData/reading_stats.json'
+      : '$appData\\reading_stats.json';
 
   static Future<void> ensureDirs() async {
     if (Platform.isAndroid && _androidRoot == null) {

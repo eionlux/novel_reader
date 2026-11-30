@@ -35,6 +35,32 @@ class Book {
   String shelfId;
   String coverPath;
 
+  /// 扫描版 PDF（无文字层），阅读时逐页渲染原页。
+  bool scannedPdf;
+  int pdfPages;
+
+  /// 坚果云中的书籍路径。
+  String driveItemId;
+
+  /// 云端文件版本标记，用于判断文件是否被改动。
+  String driveETag;
+
+  /// 云端封面文件 ID（covers 目录里的 sidecar）。
+  String coverDriveItemId;
+
+  /// 云端 books 目录里的文件名，按需下载时用它落盘。
+  String remoteName;
+
+  /// 云端文件已被删除：书架保留记录并标记「文件缺失」。
+  bool cloudMissing;
+
+  /// 最近一次本地修改时间，多设备合并索引时按新者胜。
+  DateTime updatedAt;
+
+  /// 最近一次「读到哪里」被写入的时间；阅读进度按它单独比较，
+  /// 避免一台设备只改了收藏就把另一台的新进度盖掉。
+  DateTime progressUpdatedAt;
+
   Book({
     required this.id,
     required this.title,
@@ -55,7 +81,17 @@ class Book {
     this.trashed = false,
     this.shelfId = '',
     this.coverPath = '',
-  });
+    this.scannedPdf = false,
+    this.pdfPages = 0,
+    this.driveItemId = '',
+    this.driveETag = '',
+    this.coverDriveItemId = '',
+    this.remoteName = '',
+    this.cloudMissing = false,
+    DateTime? updatedAt,
+    DateTime? progressUpdatedAt,
+  }) : updatedAt = updatedAt ?? lastOpenedAt,
+       progressUpdatedAt = progressUpdatedAt ?? updatedAt ?? lastOpenedAt;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -77,6 +113,15 @@ class Book {
     'trashed': trashed,
     'shelfId': shelfId,
     'coverPath': coverPath,
+    'scannedPdf': scannedPdf,
+    'pdfPages': pdfPages,
+    'driveItemId': driveItemId,
+    'driveETag': driveETag,
+    'coverDriveItemId': coverDriveItemId,
+    'remoteName': remoteName,
+    'cloudMissing': cloudMissing,
+    'updatedAt': updatedAt.toIso8601String(),
+    'progressUpdatedAt': progressUpdatedAt.toIso8601String(),
   };
 
   factory Book.fromJson(Map<String, dynamic> json) => Book(
@@ -102,5 +147,16 @@ class Book {
     trashed: json['trashed'] as bool? ?? false,
     shelfId: json['shelfId'] as String? ?? '',
     coverPath: json['coverPath'] as String? ?? '',
+    scannedPdf: json['scannedPdf'] as bool? ?? false,
+    pdfPages: (json['pdfPages'] as num?)?.toInt() ?? 0,
+    driveItemId: json['driveItemId'] as String? ?? '',
+    driveETag: json['driveETag'] as String? ?? '',
+    coverDriveItemId: json['coverDriveItemId'] as String? ?? '',
+    remoteName: json['remoteName'] as String? ?? '',
+    cloudMissing: json['cloudMissing'] as bool? ?? false,
+    updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
+    progressUpdatedAt: DateTime.tryParse(
+      json['progressUpdatedAt'] as String? ?? '',
+    ),
   );
 }

@@ -128,6 +128,7 @@ Future<void> showReaderSettingsSheet(
   BuildContext context, {
   required ReaderSettings initial,
   required void Function(ReaderSettings) onChanged,
+  VoidCallback? onCommit,
 }) {
   var settings = initial;
   return showModalBottomSheet<void>(
@@ -180,43 +181,82 @@ Future<void> showReaderSettingsSheet(
                   const SizedBox(height: 6),
                   Text('主题', style: labelStyle),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: readerSkins.map((s) {
-                      final active = s.id == settings.skinId;
-                      return GestureDetector(
-                        onTap: () => update(settings.copyWith(skinId: s.id)),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: s.background,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: active
-                                  ? skin.accent
-                                  : skin.foreground.withValues(alpha: 0.18),
-                              width: active ? 2 : 1,
+                  for (final group in readerSkinGroups) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, bottom: 7),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 2.5,
+                            height: 13,
+                            decoration: BoxDecoration(
+                              color: skin.accent.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
-                          child: Text(
-                            s.name,
+                          const SizedBox(width: 7),
+                          Text(
+                            group.name,
                             style: TextStyle(
                               fontSize: 12,
-                              color: active ? s.accent : s.foreground,
-                              fontWeight: active
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
+                              fontWeight: FontWeight.w600,
+                              color: skin.foreground.withValues(alpha: 0.9),
                             ),
                           ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              group.description,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: skin.foreground.withValues(alpha: 0.52),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: skinsInGroup(group.id).map((s) {
+                        final active = s.id == settings.skinId;
+                        return GestureDetector(
+                          onTap: () => update(settings.copyWith(skinId: s.id)),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: s.background,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: active
+                                    ? skin.accent
+                                    : skin.foreground.withValues(alpha: 0.18),
+                                width: active ? 2 : 1,
+                              ),
+                            ),
+                            child: Text(
+                              s.name,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: active ? s.accent : s.foreground,
+                                fontWeight: active
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  const SizedBox(height: 8),
                   Text('字体', style: labelStyle),
                   const SizedBox(height: 8),
                   Wrap(
@@ -230,7 +270,7 @@ Future<void> showReaderSettingsSheet(
                           f.label,
                           style: TextStyle(
                             fontFamily: f.family,
-                            fontSize: 13,
+                            fontSize: 14.5,
                             color: skin.foreground,
                           ),
                         ),
@@ -246,6 +286,26 @@ Future<void> showReaderSettingsSheet(
                       );
                     }).toList(),
                   ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                    decoration: BoxDecoration(
+                      color: skin.foreground.withValues(alpha: 0.045),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '风起于青萍之末，浪成于微澜之间。 Aa 123',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: settings.fontFamily,
+                        fontSize: 17.5,
+                        height: 1.55,
+                        color: skin.foreground.withValues(alpha: 0.82),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   _sliderRow(
                     ctx,
@@ -255,6 +315,7 @@ Future<void> showReaderSettingsSheet(
                     34,
                     skin,
                     (v) => update(settings.copyWith(fontSize: v)),
+                    onChangeEnd: onCommit,
                   ),
                   _sliderRow(
                     ctx,
@@ -264,6 +325,7 @@ Future<void> showReaderSettingsSheet(
                     2.6,
                     skin,
                     (v) => update(settings.copyWith(lineHeight: v)),
+                    onChangeEnd: onCommit,
                   ),
                   _sliderRow(
                     ctx,
@@ -273,6 +335,7 @@ Future<void> showReaderSettingsSheet(
                     56,
                     skin,
                     (v) => update(settings.copyWith(marginH: v)),
+                    onChangeEnd: onCommit,
                   ),
                   _sliderRow(
                     ctx,
@@ -282,6 +345,7 @@ Future<void> showReaderSettingsSheet(
                     64,
                     skin,
                     (v) => update(settings.copyWith(marginV: v)),
+                    onChangeEnd: onCommit,
                   ),
                   const SizedBox(height: 12),
                   Text('翻页风格', style: labelStyle),
@@ -313,13 +377,6 @@ Future<void> showReaderSettingsSheet(
                     ],
                   ),
                   const SizedBox(height: 14),
-                  _toggleRow(
-                    '沉浸式全屏',
-                    '隐藏系统状态栏与导航栏',
-                    settings.immersive,
-                    skin,
-                    (v) => update(settings.copyWith(immersive: v)),
-                  ),
                   _toggleRow(
                     '显示底部状态栏',
                     '时间、电量、书名与阅读进度',
@@ -400,7 +457,7 @@ Widget _toggleRow(
           value: value,
           onChanged: onChanged,
           activeTrackColor: skin.accent.withValues(alpha: 0.32),
-          activeColor: skin.accent,
+          activeThumbColor: skin.accent,
         ),
       ],
     ),
@@ -434,8 +491,9 @@ Widget _sliderRow(
   double min,
   double max,
   ReaderSkin skin,
-  ValueChanged<double> onChanged,
-) {
+  ValueChanged<double> onChanged, {
+  VoidCallback? onChangeEnd,
+}) {
   return Row(
     children: [
       SizedBox(
@@ -462,6 +520,7 @@ Widget _sliderRow(
             max: max,
             value: value.clamp(min, max),
             onChanged: onChanged,
+            onChangeEnd: (_) => onChangeEnd?.call(),
           ),
         ),
       ),
@@ -486,6 +545,7 @@ Future<void> showQuickOptionsSheet(
   BuildContext context, {
   required ReaderSettings initial,
   required void Function(ReaderSettings) onChanged,
+  VoidCallback? onCommit,
 }) {
   var settings = initial;
   return showModalBottomSheet<void>(
@@ -563,11 +623,14 @@ Future<void> showQuickOptionsSheet(
                         ctx,
                         skin,
                         Icons.text_decrease,
-                        () => update(
-                          settings.copyWith(
-                            fontSize: (settings.fontSize - 1).clamp(14, 34),
-                          ),
-                        ),
+                        () {
+                          update(
+                            settings.copyWith(
+                              fontSize: (settings.fontSize - 1).clamp(14, 34),
+                            ),
+                          );
+                          onCommit?.call();
+                        },
                       ),
                       SizedBox(
                         width: 44,
@@ -584,11 +647,14 @@ Future<void> showQuickOptionsSheet(
                         ctx,
                         skin,
                         Icons.text_increase,
-                        () => update(
-                          settings.copyWith(
-                            fontSize: (settings.fontSize + 1).clamp(14, 34),
-                          ),
-                        ),
+                        () {
+                          update(
+                            settings.copyWith(
+                              fontSize: (settings.fontSize + 1).clamp(14, 34),
+                            ),
+                          );
+                          onCommit?.call();
+                        },
                       ),
                     ],
                   ),
@@ -609,6 +675,7 @@ Future<void> showQuickOptionsSheet(
                       max: 34,
                       value: settings.fontSize.clamp(14, 34),
                       onChanged: (v) => update(settings.copyWith(fontSize: v)),
+                      onChangeEnd: (_) => onCommit?.call(),
                     ),
                   ),
                   SwitchListTile(

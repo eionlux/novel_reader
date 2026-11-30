@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="丹青阅读"
+        android:label="Wisebook"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -26,6 +26,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
+            <!-- 微软 OAuth 登录回跳：danqingreader://auth/callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="danqingreader" android:host="auth"/>
+            </intent-filter>
+
             <!-- 从文件管理器「打开方式」直接打开电子书：content:// 分享 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -33,6 +41,12 @@
                 <data android:scheme="content" android:mimeType="application/epub+zip"/>
                 <data android:scheme="content" android:mimeType="application/x-mobipocket-ebook"/>
                 <data android:scheme="content" android:mimeType="application/vnd.amazon.ebook"/>
+                <data android:scheme="content" android:mimeType="application/pdf"/>
+                <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+                <data android:scheme="content" android:mimeType="application/vnd.oasis.opendocument.text"/>
+                <data android:scheme="content" android:mimeType="application/x-fictionbook+xml"/>
+                <data android:scheme="content" android:mimeType="application/rtf"/>
+                <data android:scheme="content" android:mimeType="text/html"/>
                 <data android:scheme="content" android:mimeType="text/plain"/>
                 <data android:scheme="content" android:mimeType="application/octet-stream"/>
             </intent-filter>
@@ -46,6 +60,13 @@
                 <data android:scheme="file" android:pathPattern=".*\\.azw"/>
                 <data android:scheme="file" android:pathPattern=".*\\.txt"/>
                 <data android:scheme="file" android:pathPattern=".*\\.md"/>
+                <data android:scheme="file" android:pathPattern=".*\\.pdf"/>
+                <data android:scheme="file" android:pathPattern=".*\\.docx"/>
+                <data android:scheme="file" android:pathPattern=".*\\.odt"/>
+                <data android:scheme="file" android:pathPattern=".*\\.fb2"/>
+                <data android:scheme="file" android:pathPattern=".*\\.rtf"/>
+                <data android:scheme="file" android:pathPattern=".*\\.html"/>
+                <data android:scheme="file" android:pathPattern=".*\\.htm"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

@@ -7,9 +7,9 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../models/book.dart';
 import 'app_paths.dart';
-import 'auth_service.dart';
 import 'book_parser.dart';
 import 'chapter_parser.dart';
+import 'nutstore_service.dart';
 
 class LibraryService extends ChangeNotifier {
   LibraryService._();
@@ -18,7 +18,7 @@ class LibraryService extends ChangeNotifier {
 
   final List<Book> books = [];
   final Map<String, List<Chapter>> _chapterCache = {};
-  String _account = AuthService.guestAccount;
+  String _account = 'library';
   int _loadGeneration = 0;
 
   String get account => _account;
@@ -42,13 +42,15 @@ class LibraryService extends ChangeNotifier {
     return list.take(8).toList();
   }
 
-  Future<void> loadFor(String account) async {
+  Future<void> load() async {
     final generation = ++_loadGeneration;
-    _account = account;
+    // 本地书库不再按“本地账户”分叉。登录只由 Supabase 管理，书籍仍保存在
+    // 当前设备的唯一书库中，退出会员账号不会把本地书籍藏起来。
+    _account = 'library';
     await AppPaths.ensureDirs();
     books.clear();
     _chapterCache.clear();
-    final file = File(AppPaths.libraryFileFor(account));
+    final file = File(AppPaths.libraryFile);
     if (await file.exists()) {
       try {
         final raw = jsonDecode(await file.readAsString());
@@ -56,43 +58,50 @@ class LibraryService extends ChangeNotifier {
           (raw as List).map((e) => Book.fromJson(e as Map<String, dynamic>)),
         );
       } catch (_) {}
-    } else if (account == AuthService.guestAccount) {
-      // 旧版本索引迁移到游客账户
-      final legacy = File(AppPaths.libraryFile);
-      if (await legacy.exists()) {
+    } else {
+      // 一次性合并旧版“本地账户”里的书库，升级后所有书都在一个书库中。
+      final seenIds = <String>{};
+      for (final oldAccount in await AppPaths.legacyLocalAccounts()) {
+        final legacy = File(AppPaths.libraryFileFor(oldAccount));
+        if (!await legacy.exists()) continue;
         try {
           final raw = jsonDecode(await legacy.readAsString());
-          books.addAll(
-            (raw as List).map((e) => Book.fromJson(e as Map<String, dynamic>)),
-          );
+          if (raw is List) {
+            for (final value in raw) {
+              if (value is! Map<String, dynamic>) continue;
+              final book = Book.fromJson(value);
+              final key = book.id.isNotEmpty
+                  ? book.id
+                  : '${book.filePath.toLowerCase()}|${book.title}';
+              if (seenIds.add(key)) books.add(book);
+            }
+          }
         } catch (_) {}
       }
     }
     await _ensureSampleBook();
     _sort();
+    if (!await file.exists()) await save();
     notifyListeners();
 
     // Parsing every changed book can take a long time on a phone. Show the
     // library first, then refresh stale entries without blocking app startup.
-    unawaited(_refreshStale(generation, account, List<Book>.from(books)));
+    unawaited(_refreshStale(generation, List<Book>.from(books)));
   }
 
-  Future<void> reload() => loadFor(_account);
+  Future<void> reload() => load();
 
-  Future<void> _refreshStale(
-    int generation,
-    String account,
-    List<Book> snapshot,
-  ) async {
+  Future<void> _refreshStale(int generation, List<Book> snapshot) async {
     var dirty = false;
     try {
       for (final book in snapshot) {
-        if (generation != _loadGeneration || account != _account) return;
+        if (generation != _loadGeneration) return;
         final file = File(book.filePath);
         if (!await file.exists()) continue;
         final size = await file.length();
-        if (size == book.fileSize && book.parserVersion == kParserVersion)
+        if (size == book.fileSize && book.parserVersion == kParserVersion) {
           continue;
+        }
 
         final parsed = await parseBookFile(book.filePath);
         if (parsed == null || parsed.chapters.isEmpty) continue;
@@ -105,7 +114,10 @@ class LibraryService extends ChangeNotifier {
           ..chapterCount = parsed.chapters.length
           ..fileSize = size
           ..parserVersion = kParserVersion
-          ..format = extensionOf(book.filePath);
+          ..format = extensionOf(book.filePath)
+          ..scannedPdf = parsed.scannedPdf
+          ..pdfPages = parsed.pdfPages
+          ..updatedAt = DateTime.now();
         _chapterCache[book.filePath] = parsed.chapters;
         dirty = true;
       }
@@ -173,6 +185,7 @@ class LibraryService extends ChangeNotifier {
       (b) => b.filePath.toLowerCase() == path.toLowerCase(),
     );
     final now = DateTime.now();
+    final previous = existing >= 0 ? books[existing] : null;
     final book = Book(
       id: '${path.hashCode.toUnsigned(32).toRadixString(16)}-$size',
       title: parsed.title,
@@ -193,6 +206,16 @@ class LibraryService extends ChangeNotifier {
       trashed: existing >= 0 ? books[existing].trashed : false,
       shelfId: existing >= 0 ? books[existing].shelfId : '',
       coverPath: existing >= 0 ? books[existing].coverPath : '',
+      scannedPdf: parsed.scannedPdf,
+      pdfPages: parsed.pdfPages,
+      driveItemId: previous?.driveItemId ?? '',
+      driveETag: previous?.driveETag ?? '',
+      coverDriveItemId: previous?.coverDriveItemId ?? '',
+      remoteName: previous?.remoteName ?? '',
+      cloudMissing: previous?.cloudMissing ?? false,
+      updatedAt: previous != null && previous.fileSize == size
+          ? previous.updatedAt
+          : now,
     );
     _chapterCache[path] = parsed.chapters;
     if (existing >= 0) {
@@ -252,12 +275,14 @@ class LibraryService extends ChangeNotifier {
 
   Future<void> toggleShelf(Book book) async {
     book.inShelf = !book.inShelf;
+    book.updatedAt = DateTime.now();
     await save();
     notifyListeners();
   }
 
   Future<void> toggleFavorite(Book book) async {
     book.favorite = !book.favorite;
+    book.updatedAt = DateTime.now();
     await save();
     notifyListeners();
   }
@@ -265,23 +290,29 @@ class LibraryService extends ChangeNotifier {
   Future<void> setShelfOf(Book book, String shelfId) async {
     book.shelfId = shelfId;
     book.inShelf = true;
+    book.updatedAt = DateTime.now();
     await save();
     notifyListeners();
   }
 
   Future<void> moveToTrash(Book book) async {
     book.trashed = true;
+    book.updatedAt = DateTime.now();
     await save();
     notifyListeners();
   }
 
   Future<void> restoreFromTrash(Book book) async {
     book.trashed = false;
+    book.updatedAt = DateTime.now();
     await save();
     notifyListeners();
   }
 
   Future<void> purge(Book book) async {
+    // 先登记云端待删文件：书一旦从本地索引消失，下一次同步会写墓碑，
+    // 但云端正文不会自己消失。
+    await NutstoreService.instance.noteDeleted(book);
     books.removeWhere((b) => b.id == book.id);
     _chapterCache.remove(book.filePath);
     await save();
@@ -310,8 +341,9 @@ class LibraryService extends ChangeNotifier {
       recursive: recursive,
       followLinks: false,
     )) {
-      if (entity is File && isSupportedBookFile(entity.path))
+      if (entity is File && isSupportedBookFile(entity.path)) {
         candidates.add(entity.path);
+      }
     }
     return importFiles(candidates);
   }
@@ -383,6 +415,9 @@ class LibraryService extends ChangeNotifier {
     book.lastChapter = chapter;
     book.lastCharOffset = charOffset;
     book.progress = progress.clamp(0.0, 1.0);
+    final now = DateTime.now();
+    book.progressUpdatedAt = now;
+    book.updatedAt = now;
     await save();
   }
 
@@ -391,11 +426,13 @@ class LibraryService extends ChangeNotifier {
 
   Future<void> save() async {
     try {
-      final file = File(AppPaths.libraryFileFor(_account));
+      final file = File(AppPaths.libraryFile);
       final payload = const JsonEncoder.withIndent(
         '  ',
       ).convert(books.map((b) => b.toJson()).toList());
       await file.writeAsString(payload);
     } catch (_) {}
+    // 本地索引落盘后，防抖写回坚果云的 index.json（未连接时为空操作）。
+    NutstoreService.instance.markDirty();
   }
 }

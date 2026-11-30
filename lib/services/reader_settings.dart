@@ -18,6 +18,26 @@ enum PaperTexture {
   inkWash,
 }
 
+class ReaderSkinGroup {
+  final String id;
+  final String name;
+  final String description;
+
+  const ReaderSkinGroup({
+    required this.id,
+    required this.name,
+    required this.description,
+  });
+}
+
+/// 阅读背景按观感分成三组。组只影响设置面板的归类，
+/// 不改变任何皮肤的颜色、纹理或已保存的 skinId。
+const List<ReaderSkinGroup> readerSkinGroups = [
+  ReaderSkinGroup(id: 'plain', name: '纯色底', description: '干净低干扰，适合长时间阅读'),
+  ReaderSkinGroup(id: 'paper', name: '旧纸感', description: '泛黄纸色，接近旧书与宣纸'),
+  ReaderSkinGroup(id: 'texture', name: '纹理纸', description: '稿纸与水墨肌理，更有书写感'),
+];
+
 class ReaderSkin {
   final String id;
   final String name;
@@ -25,6 +45,7 @@ class ReaderSkin {
   final Color foreground;
   final Color accent;
   final PaperTexture texture;
+  final String groupId;
 
   const ReaderSkin({
     required this.id,
@@ -33,6 +54,7 @@ class ReaderSkin {
     required this.foreground,
     required this.accent,
     this.texture = PaperTexture.none,
+    this.groupId = 'plain',
   });
 }
 
@@ -44,6 +66,7 @@ const List<ReaderSkin> readerSkins = [
     foreground: Color(0xFF322C21),
     accent: Color(0xFFA8794B),
     texture: PaperTexture.fiber,
+    groupId: 'plain',
   ),
   ReaderSkin(
     id: 'white',
@@ -51,14 +74,7 @@ const List<ReaderSkin> readerSkins = [
     background: Color(0xFFFFFFFF),
     foreground: Color(0xFF1F2023),
     accent: Color(0xFF6B7280),
-  ),
-  ReaderSkin(
-    id: 'sepia',
-    name: '牛皮',
-    background: Color(0xFFF0E1C2),
-    foreground: Color(0xFF4A3A20),
-    accent: Color(0xFF95692F),
-    texture: PaperTexture.laid,
+    groupId: 'plain',
   ),
   ReaderSkin(
     id: 'green',
@@ -66,6 +82,7 @@ const List<ReaderSkin> readerSkins = [
     background: Color(0xFFDCE8D6),
     foreground: Color(0xFF2A3A2C),
     accent: Color(0xFF5F7A5C),
+    groupId: 'plain',
   ),
   ReaderSkin(
     id: 'night',
@@ -73,6 +90,16 @@ const List<ReaderSkin> readerSkins = [
     background: Color(0xFF141416),
     foreground: Color(0xFF9FA2A7),
     accent: Color(0xFF565E6B),
+    groupId: 'plain',
+  ),
+  ReaderSkin(
+    id: 'sepia',
+    name: '牛皮色',
+    background: Color(0xFFF0E1C2),
+    foreground: Color(0xFF4A3A20),
+    accent: Color(0xFF95692F),
+    texture: PaperTexture.laid,
+    groupId: 'paper',
   ),
   ReaderSkin(
     id: 'xuan',
@@ -81,6 +108,7 @@ const List<ReaderSkin> readerSkins = [
     foreground: Color(0xFF3B3427),
     accent: Color(0xFF9B7A52),
     texture: PaperTexture.fiber,
+    groupId: 'paper',
   ),
   ReaderSkin(
     id: 'oldbook',
@@ -89,30 +117,7 @@ const List<ReaderSkin> readerSkins = [
     foreground: Color(0xFF4B3A26),
     accent: Color(0xFF9A7142),
     texture: PaperTexture.oldPage,
-  ),
-  ReaderSkin(
-    id: 'kraft',
-    name: '牛皮纸',
-    background: Color(0xFFD8BB8F),
-    foreground: Color(0xFF3F2E1B),
-    accent: Color(0xFF7D5830),
-    texture: PaperTexture.kraft,
-  ),
-  ReaderSkin(
-    id: 'ruled',
-    name: '横线稿纸',
-    background: Color(0xFFFBFAF3),
-    foreground: Color(0xFF26303B),
-    accent: Color(0xFF6F7F8F),
-    texture: PaperTexture.ruled,
-  ),
-  ReaderSkin(
-    id: 'grid',
-    name: '方格稿纸',
-    background: Color(0xFFFBF8EE),
-    foreground: Color(0xFF35382C),
-    accent: Color(0xFF8A8E76),
-    texture: PaperTexture.grid,
+    groupId: 'paper',
   ),
   ReaderSkin(
     id: 'news',
@@ -121,6 +126,34 @@ const List<ReaderSkin> readerSkins = [
     foreground: Color(0xFF37342D),
     accent: Color(0xFF7C705C),
     texture: PaperTexture.newsprint,
+    groupId: 'paper',
+  ),
+  ReaderSkin(
+    id: 'kraft',
+    name: '牛皮纹',
+    background: Color(0xFFD8BB8F),
+    foreground: Color(0xFF3F2E1B),
+    accent: Color(0xFF7D5830),
+    texture: PaperTexture.kraft,
+    groupId: 'texture',
+  ),
+  ReaderSkin(
+    id: 'ruled',
+    name: '横线稿纸',
+    background: Color(0xFFFBFAF3),
+    foreground: Color(0xFF26303B),
+    accent: Color(0xFF6F7F8F),
+    texture: PaperTexture.ruled,
+    groupId: 'texture',
+  ),
+  ReaderSkin(
+    id: 'grid',
+    name: '方格稿纸',
+    background: Color(0xFFFBF8EE),
+    foreground: Color(0xFF35382C),
+    accent: Color(0xFF8A8E76),
+    texture: PaperTexture.grid,
+    groupId: 'texture',
   ),
   ReaderSkin(
     id: 'ink',
@@ -129,6 +162,7 @@ const List<ReaderSkin> readerSkins = [
     foreground: Color(0xFF25282A),
     accent: Color(0xFF56636A),
     texture: PaperTexture.inkWash,
+    groupId: 'texture',
   ),
 ];
 
@@ -161,19 +195,44 @@ String flipStyleName(String id) => readerFlipStyles
 ReaderSkin skinById(String id) =>
     readerSkins.firstWhere((s) => s.id == id, orElse: () => readerSkins.first);
 
+List<ReaderSkin> skinsInGroup(String groupId) =>
+    readerSkins.where((s) => s.groupId == groupId).toList(growable: false);
+
 class ApiFont {
   final String family;
   final String label;
   const ApiFont(this.family, this.label);
 }
 
+const String defaultReaderFont = 'NotoSansSC';
+
 const List<ApiFont> readerFonts = [
-  ApiFont('Microsoft YaHei', '微软雅黑'),
-  ApiFont('SimSun', '宋体'),
-  ApiFont('KaiTi', '楷体'),
-  ApiFont('FangSong', '仿宋'),
-  ApiFont('Segoe UI', '西文'),
+  ApiFont('NotoSansSC', '思源黑体'),
+  ApiFont('NotoSerifSC', '思源宋体'),
+  ApiFont('LXGWWenKai', '霞鹜文楷'),
+  ApiFont('ZhuqueFangsong', '朱雀仿宋'),
+  ApiFont('MaShanZheng', '马善政楷书'),
+  ApiFont('ZCOOLXiaoWei', '站酷小薇'),
 ];
+
+/// 兼容上一版设置里的系统字体名。安卓上没有微软雅黑、宋体这些字体，
+/// 旧逻辑会让所有选项都回退到同一种默认字体，切换看起来“没效果”。
+String normalizeFontFamily(String? family) {
+  switch (family) {
+    case 'Microsoft YaHei':
+    case 'Segoe UI':
+      return 'NotoSansSC';
+    case 'SimSun':
+      return 'NotoSerifSC';
+    case 'KaiTi':
+    case 'FangSong':
+      return 'LXGWWenKai';
+  }
+  if (family != null && readerFonts.any((f) => f.family == family)) {
+    return family;
+  }
+  return defaultReaderFont;
+}
 
 class ReaderSettings {
   double fontSize;
@@ -203,7 +262,7 @@ class ReaderSettings {
     this.lineHeight = 1.9,
     this.marginH = 28,
     this.marginV = 34,
-    this.fontFamily = 'Microsoft YaHei',
+    this.fontFamily = defaultReaderFont,
     this.skinId = 'paper',
     this.flipStyle = 'slide',
     this.tapZone = 'leftPrev',
@@ -224,6 +283,7 @@ class ReaderSettings {
 
   TextStyle get textStyle => TextStyle(
     fontFamily: fontFamily,
+    fontFamilyFallback: const [defaultReaderFont],
     fontSize: fontSize,
     height: lineHeight,
     color: skin.foreground,
@@ -275,7 +335,7 @@ class ReaderSettings {
     lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? 1.9,
     marginH: (json['marginH'] as num?)?.toDouble() ?? 28,
     marginV: (json['marginV'] as num?)?.toDouble() ?? 34,
-    fontFamily: json['fontFamily'] as String? ?? 'Microsoft YaHei',
+    fontFamily: normalizeFontFamily(json['fontFamily'] as String?),
     skinId: json['skinId'] as String? ?? 'paper',
     flipStyle: json['flipStyle'] as String? ?? 'slide',
     tapZone: json['tapZone'] as String? ?? 'leftPrev',

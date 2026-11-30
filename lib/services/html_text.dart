@@ -32,6 +32,7 @@ String htmlToText(String html) {
   );
   // 剩余标签全部剥掉
   s = s.replaceAll(RegExp(r'<[^>]+>'), '');
+  s = s.replaceAll(RegExp(r'\n{3,}'), '\n\n');
   return decodeHtmlEntities(s);
 }
 

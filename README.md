@@ -16,7 +16,7 @@ build\windows\x64\runner\Release\novel_reader.exe
 
 **首页**
 - 最近阅读横滑区：封面、书名、阅读进度，点一下直接续读
-- 右上角「+」菜单：从本地导入（多选文件）、从本地文件夹导入（整目录扫描）、从云端导入（OneDrive 选书下载）、书库管理
+- 右上角「+」菜单：从本地导入（多选文件）、从本地文件夹导入（整目录扫描）、从坚果云导入、书库管理
 - 四个二级入口（各自独立页面）：我的喜爱 / 最近添加 / 最近阅读 / 回收站
 - 书库抽屉：独立滚动，不影响上方最近阅读与入口的布局
 - 布局切换（紧凑 / 宽松）、排序（导入时间 / 查看时间，正序倒序）
@@ -36,26 +36,28 @@ build\windows\x64\runner\Release\novel_reader.exe
 - 内容层：顶部常驻当前章节标题；底部状态栏显示电量、时间、书名，右下角显示全书进度
 - 点屏幕中间展开菜单层：左上返回，顶栏「选项」（字号 / 夜间模式 / 护眼模式）与右上「搜索」全书
 - 底栏：目录、书签、主题设置；最下方全书 0–100% 可拖动进度条
-- 书签：记录所在章节与位置，可添加、跳转、删除，按账户单独存储
+- 书签：记录所在章节与位置，可添加、跳转、删除，保存在本机
 - 搜索：跨章节关键词搜索，点结果直接跳到命中位置
 - 按行精确分页、点击左右翻页、左右滑动翻页、键盘方向键 / PgUp/PgDn
 - 5 套主题、5 种字体、字号 / 行距 / 边距可调，翻页风格可选滑动 / 淡入 / 无动画
 - 进度记忆：章节 + 章内偏移，退出再打开回到原处
 
-**本地账户**：注册 / 登录 / 退出，SHA-256 + 随机盐，只存本机；每个账户独立书库索引与阅读进度，未登录为游客
+**账号与会员**：Supabase 邮箱注册 / 登录；在设置里输入会员卡密激活或续期。会员有效后才能使用坚果云云备份和跨设备同步。
 
-**云同步（OneDrive）**
-- 设置 → 云同步 → 点「登录 OneDrive」，弹浏览器登录微软账号，授权后自动回到 App
-- 内置公共客户端（Microsoft Graph Command Line Tools），**不需要自己去 Azure 申请 client_id**；也保留「高级」入口可填自己的 client_id
-- 书籍同步到 OneDrive 的 `Apps/DanQingReader/books`
-- 支持立即上传、从云端下载、启动时自动同步
+**云同步（坚果云 WebDAV）**
+- 设置 → 账号与会员登录；会员有效后连接坚果云邮箱与应用密码
+- 书籍、封面和阅读进度同步到坚果云 `Wisebook` 目录
+- 自动同步默认开启，也可以手动立即同步
+- 本地书库只有一份；退出登录不影响本地阅读
+
+Supabase 项目地址和公开 anon / publishable key 由应用发布者通过构建参数注入，终端用户不需要配置。单表初始化和构建配置见 [Supabase 接入说明](supabase/README.md)。
 
 ## 数据位置
 
 | 内容 | 路径 |
 |---|---|
 | 书库（电子书原始文件） | `%USERPROFILE%\Documents\丹青阅读\书库` |
-| 应用数据（账户 / 书架 / 索引 / 设置 / 令牌） | `%APPDATA%\DanQingReader` |
+| 应用数据（书架 / 索引 / 设置 / 坚果云授权） | `%APPDATA%\DanQingReader` |
 | 封面缓存 | `%APPDATA%\DanQingReader\covers` |
 
 首次启动会自动放入一本示例小说《青崖记》。
@@ -69,12 +71,10 @@ lib/
   services/
     app_paths.dart             数据目录与书库目录
     app_settings.dart          通用设置（方向 / 语言 / 排序 / 布局 / 自动同步）
-    auth_service.dart          本地账户
+    cloud_account_service.dart Supabase 登录与会员状态
     library_service.dart       书库索引 · 导入 · 扫描 · 回收站 · 进度
-    one_drive_service.dart     OneDrive OAuth(PKCE) · 上传 · 下载
     shelf_service.dart         多书架
     reader_settings.dart       阅读样式持久化
-    password_hasher.dart       SHA-256 / HMAC
     text_codec.dart            编码识别（含 GB18030）
     chapter_parser.dart        章节切分 · 书名作者识别
     book_parser.dart           各格式解析入口
@@ -94,10 +94,9 @@ lib/
     library_manager_page.dart  书库管理
     import_sheet.dart          「+」添加来源菜单
     shelf_page.dart            书架
-    settings_page.dart         设置（账户 / 通用 / 阅读偏好 / OneDrive / 关于）
+    settings_page.dart         设置（账号与会员 / 坚果云 / 通用 / 阅读偏好）
     book_detail_page.dart      书籍详情
     book_cover.dart            封面（真实图片 / 文字回退）
-    auth_sheet.dart            登录注册弹层
 tool/
   gbk_check.dart               GBK 解码与章节切分校验
   shelf_check.dart             对书库真实文件跑解析器
@@ -110,8 +109,8 @@ tool/
 ```powershell
 C:\src\flutter\bin\flutter.bat pub get
 C:\src\flutter\bin\flutter.bat analyze
-C:\src\flutter\bin\flutter.bat build windows --release
-C:\src\flutter\bin\flutter.bat build apk --release
+C:\src\flutter\bin\flutter.bat build windows --release --dart-define-from-file=supabase/app_config.json
+C:\src\flutter\bin\flutter.bat build apk --release --dart-define-from-file=supabase/app_config.json
 ```
 
 产物：
