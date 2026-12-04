@@ -34,6 +34,10 @@ class AppSettings extends ChangeNotifier {
   /// 应用配色：mono / night / paper
   String palette = 'mono';
 
+  /// 液态玻璃的纹理方向补偿：bit0 水平镜像、bit1 垂直镜像，-1 表示本机还没探过。
+  /// 缓存在这里，正常启动就不必再跑一次 GPU 探针。
+  int glassFlip = -1;
+
   bool get isEnglish => language == 'en';
 
   Future<void> load() async {
@@ -50,6 +54,7 @@ class AppSettings extends ChangeNotifier {
         palette = json['palette'] as String? ?? palette;
         autoSync = json['autoSync'] as bool? ?? autoSync;
         syncDownload = json['syncDownload'] as bool? ?? syncDownload;
+        glassFlip = json['glassFlip'] as int? ?? glassFlip;
       }
     } catch (_) {}
     await applyOrientation();
@@ -69,6 +74,7 @@ class AppSettings extends ChangeNotifier {
           'palette': palette,
           'autoSync': autoSync,
           'syncDownload': syncDownload,
+          'glassFlip': glassFlip,
         }),
       );
     } catch (_) {}

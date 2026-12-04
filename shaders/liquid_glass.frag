@@ -85,6 +85,10 @@ uniform vec4 uPillCenters[3];
 // but for the width of a pixel: no bevel, highlight, line or parted color.
 // Empty where the rim is to be worked out throughout.
 uniform vec4 uInner;
+// Some Android devices fall back to Impeller's GLES backend, whose image
+// samplers hand back a mirrored texture. A one-time probe sets these to 1.0
+// on such devices so the captured backdrop is read back the right way up.
+uniform vec2 uFlip;
 uniform sampler2D uTexture;
 
 out vec4 fragColor;
@@ -123,11 +127,15 @@ vec4 veiled(vec4 color) {
   return color * (1.0 - uVeil.a) + vec4(uVeil.rgb * uVeil.a, uVeil.a);
 }
 
+vec2 flippedUv(vec2 pixel) {
+  vec2 uv = clamp(pixel, uClamp.xy, min(uClamp.zw, uSize - 0.5)) / uSize;
+  if (uFlip.x > 0.5) uv.x = 1.0 - uv.x;
+  if (uFlip.y > 0.5) uv.y = 1.0 - uv.y;
+  return uv;
+}
+
 vec4 texel(vec2 pixel) {
-  return texture(
-    uTexture,
-    clamp(pixel, uClamp.xy, min(uClamp.zw, uSize - 0.5)) / uSize
-  );
+  return texture(uTexture, flippedUv(pixel));
 }
 
 vec4 sampleGlass(vec2 point) {
@@ -136,10 +144,10 @@ vec4 sampleGlass(vec2 point) {
 
 vec4 sampleHaze(vec2 point) {
   vec2 pixel = (point - uHazeSample.xy) / uHazeSample.zw;
-  return texture(
-    uTexture,
-    clamp(pixel, uHazeClamp.xy, min(uHazeClamp.zw, uSize - 0.5)) / uSize
-  );
+  vec2 uv = clamp(pixel, uHazeClamp.xy, min(uHazeClamp.zw, uSize - 0.5)) / uSize;
+  if (uFlip.x > 0.5) uv.x = 1.0 - uv.x;
+  if (uFlip.y > 0.5) uv.y = 1.0 - uv.y;
+  return texture(uTexture, uv);
 }
 
 #define FROST_DISC(taps)                                                     \

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show ColorScheme, Colors;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'glass_probe.dart';
 part 'liquid_glass_capture.dart';
 
 const _shaderAsset = 'shaders/liquid_glass.frag';
@@ -1273,6 +1274,7 @@ class _LiquidGlassLayer extends Layer {
     ...rim?._uniforms(rect.size, corners.topLeft.x) ?? _noShine,
     ...goo,
     ..._inner(style),
+    ...glassFlipUniforms(),
   ];
 
   List<double> _inner(LiquidGlassStyle style) {

@@ -8,6 +8,7 @@ import '../services/library_service.dart';
 import '../services/nutstore_service.dart';
 import '../services/reader_settings.dart';
 import 'app_theme.dart';
+import 'glass/glass_probe.dart';
 import 'reader_sheets.dart';
 import 'strings.dart';
 
@@ -129,6 +130,64 @@ class _SettingsPageState extends State<SettingsPage> {
           duration: Duration(milliseconds: 2000),
         ),
       );
+  }
+
+  /// 换机后 Dock 玻璃里的图标若是上下颠倒，多半是这台设备的 GPU 采样方向和
+  /// 自动探针的判断不一致；长按版本行可以手工指定，选完立即生效。
+  Future<void> _showGlassDirection() async {
+    const options = [
+      (bits: 0, label: '正常', hint: '图标文字正立'),
+      (bits: 2, label: '上下颠倒', hint: '图标文字倒置，最常见'),
+      (bits: 1, label: '左右镜像', hint: '图标文字左右反了'),
+      (bits: 3, label: '双向镜像', hint: '左右和上下都反'),
+    ];
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('玻璃折射方向'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              'Dock 玻璃罩住的图标和文字如果方向不对，在这里手动选一项。',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.secondaryText),
+            ),
+          ),
+          for (final option in options)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(option.bits),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        option.label,
+                        style: const TextStyle(fontSize: 15),
+                      ),
+                    ),
+                    Text(
+                      option.hint,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.secondaryText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    GlassProbe.apply(picked);
+    AppSettings.instance.glassFlip = picked;
+    await AppSettings.instance.save();
+    if (mounted) {
+      setState(() {});
+      _snack('已设为「${options.firstWhere((o) => o.bits == picked).label}」，返回首页查看');
+    }
   }
 
   Future<void> _pickOrientation() async {
@@ -520,8 +579,11 @@ class _SettingsPageState extends State<SettingsPage> {
             _tile(
               icon: Icons.info_outline,
               title: L.t('WeBook'),
-              subtitle: 'v1.13.0 · 双端阅读器 · 账号 + 会员 · 坚果云 WebDAV 同步 · 阅读进度跨设备同步',
+              subtitle:
+                  'v1.13.1 · 双端阅读器 · 账号 + 会员 · 坚果云 WebDAV 同步 · 阅读进度跨设备同步',
               onTap: null,
+              // 长按：换机后玻璃折射方向不对时的兜底开关。
+              onLongPress: _showGlassDirection,
             ),
           ]),
         ];
@@ -1444,8 +1506,10 @@ class _SettingsPageState extends State<SettingsPage> {
     required String title,
     required String subtitle,
     VoidCallback? onTap,
+    VoidCallback? onLongPress,
   }) {
     return ListTile(
+      onLongPress: onLongPress,
       contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 3),
       leading: Icon(
         icon,

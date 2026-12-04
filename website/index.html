@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f4ef" />
+    <meta
+      name="description"
+      content="WeBook 丹青阅读，一款安静、轻盈的本地电子书阅读器。支持 Windows 与 Android，TXT、EPUB、PDF 等格式。"
+    />
+    <title>WeBook 丹青阅读 · 把时间还给阅读</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="main.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="WeBook 丹青阅读首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M7.5 5.5h14a3 3 0 0 1 3 3v18l-10-5-10 5v-18a3 3 0 0 1 3-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+            <path d="M11 11h8M11 15h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span class="brand-copy"><strong>WeBook</strong><span>丹青阅读</span></span>
+      </a>
+      <nav class="main-nav" aria-label="主导航">
+        <a href="#features">产品特点</a>
+        <a href="#reading">沉浸阅读</a>
+        <a href="#formats">支持格式</a>
+      </nav>
+      <a class="header-cta" href="#download">获取 WeBook <span aria-hidden="true">↗</span></a>
+      <button class="menu-toggle" type="button" aria-label="打开导航菜单" aria-expanded="false">
+        <span></span><span></span>
+      </button>
+    </header>
+
+    <main id="top">
+      <section class="hero section-wrap">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> 留一点时间，只给阅读</div>
+          <h1>把时间<br />还给<span class="title-mark">阅读</span><span class="title-period">。</span></h1>
+          <p class="hero-lede">书在本地，心在故事里。一个轻盈、安静的阅读空间，让每一次打开，都从容一点。</p>
+          <div class="hero-actions">
+            <a class="button button-dark" href="#download">开始阅读 <span aria-hidden="true">↗</span></a>
+            <a class="text-link" href="#features">看看 WeBook <span aria-hidden="true">↓</span></a>
+          </div>
+          <div class="hero-meta">
+            <span class="platform-mark" aria-hidden="true">⊞</span>
+            <span>Windows 桌面端</span><span class="meta-divider">·</span>
+            <span class="android-mark" aria-hidden="true">◉</span><span>Android</span>
+          </div>
+        </div>
+
+        <div class="hero-art" aria-label="WeBook 阅读界面示意图">
+          <div class="art-orbit orbit-one"></div>
+          <div class="art-orbit orbit-two"></div>
+          <div class="book-stack stack-back"><i></i><i></i><i></i></div>
+          <div class="reader-window">
+            <div class="window-topbar">
+              <div class="window-brand"><span class="mini-mark">W</span> WeBook</div>
+              <div class="window-dots"><i></i><i></i><i></i></div>
+            </div>
+            <div class="window-content">
+              <div class="library-heading"><span>我的书架</span><span class="library-add">＋</span></div>
+              <div class="library-caption">最近阅读 <span>查看全部 ↗</span></div>
+              <div class="book-grid">
+                <article class="book-card cover-green"><div class="cover-stamp">長</div><small>沈从文</small><strong>边城</strong><span>一条小溪，一个故事</span></article>
+                <article class="book-card cover-cream"><div class="cover-sun"></div><small>汪曾祺</small><strong>人间草木</strong><span>平淡有味</span></article>
+                <article class="book-card cover-ink"><div class="cover-moon"></div><small>青崖记</small><strong>山雨欲来</strong><span>正在阅读 · 32%</span></article>
+              </div>
+              <div class="window-bottom"><span><i></i> 本地书库</span><span>今日阅读 28 分钟</span></div>
+            </div>
+          </div>
+          <div class="reading-note"><span class="note-line"></span><span>下一页，依然安静</span><span class="note-page">18 / 246</span></div>
+          <div class="floating-seal" aria-hidden="true">丹<br />青</div>
+        </div>
+        <div class="hero-bottom"><span>一页一页，慢慢来</span><span>01 / 04</span></div>
+      </section>
+
+      <section class="ticker" aria-label="WeBook 支持的阅读格式">
+        <div class="ticker-inner"><span>好书不挑格式</span><b>TXT</b><i>✳</i><b>EPUB</b><i>✳</i><b>PDF</b><i>✳</i><b>MOBI</b><i>✳</i><b>DOCX</b><i>✳</i><span>打开就读</span></div>
+      </section>
+
+      <section class="features section-wrap" id="features">
+        <div class="section-intro">
+          <div class="eyebrow"><span class="eyebrow-dash"></span> 为日常阅读而做</div>
+          <h2>好用的事，<br /><em>安静地发生。</em></h2>
+          <p>不必整理一堆设置，也不用追着进度跑。书架、阅读和记录，恰好够用。</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card feature-library">
+            <div class="feature-number">01 / 书架</div>
+            <div class="shelf-illustration" aria-hidden="true"><span></span><span></span><span></span><span></span><i></i></div>
+            <h3>自己的书库，自己做主</h3>
+            <p>从文件或文件夹导入。收藏、分架、搜索，常读的书自然在手边。</p>
+          </article>
+          <article class="feature-card feature-types">
+            <div class="feature-number">02 / 格式</div>
+            <div class="format-illustration" aria-hidden="true"><span>TXT</span><span>EPUB</span><span>PDF</span><span>MD</span><span>AZW3</span><span>DOCX</span></div>
+            <h3>手边的书，都能打开</h3>
+            <p>支持常见电子书和文档格式。TXT 自动识别常用编码，导入就能读。</p>
+          </article>
+          <article class="feature-card feature-sync">
+            <div class="feature-number">03 / 进度</div>
+            <div class="progress-illustration" aria-hidden="true"><span>青崖记</span><i><b></b></i><small>读到第 18 页 · 32%</small></div>
+            <h3>上次读到哪里，接着读</h3>
+            <p>章节进度、书签与阅读设置保存在本机。连接坚果云并开通会员后，可跨设备同步书籍与阅读进度。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="reading-section" id="reading">
+        <div class="reading-inner section-wrap">
+          <div class="reading-copy">
+            <div class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> 让文字，回到眼前</div>
+            <h2>少一点打扰，<br /><em>多一点沉浸。</em></h2>
+            <p>字号、字体、行距和翻页方式，都可以按自己的习惯调。白天清爽，夜里柔和。读书这件事，舒服就好。</p>
+            <a class="light-link" href="#download">找到适合自己的读法 <span aria-hidden="true">↗</span></a>
+            <div class="reading-tags"><span>5 种字体</span><span>主题可调</span><span>进度记忆</span><span>随时书签</span></div>
+          </div>
+          <div class="reading-preview" aria-label="小说正文阅读效果示意">
+            <div class="preview-top"><span>〈 青崖记</span><span>⋯</span></div>
+            <div class="preview-book">
+              <div class="chapter-kicker">第二章　雨歇之后</div>
+              <h3>山里的风，<br />终于停了。</h3>
+              <div class="preview-text"><p>雨停的那天清晨，青崖后山的雾薄得像一层纱。</p><p>陈砚把竹篓放在石阶边，抬起头，看见一缕日光正落在山脊上。</p></div>
+              <div class="preview-footer"><span>‹</span><i><b></b></i><small>18 / 246</small><span>›</span></div>
+            </div>
+            <div class="preview-caption">舒展排版 · 恰到好处</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="formats section-wrap" id="formats">
+        <div class="formats-heading">
+          <div><div class="eyebrow"><span class="eyebrow-dash"></span> 打开你已有的书</div><h2>格式，由你来选。</h2></div>
+          <p>从轻便的纯文本，到完整排版的电子书，常见格式都能在书架里找到位置。</p>
+        </div>
+        <div class="format-list" aria-label="支持的文件格式">
+          <span>TXT</span><span>EPUB</span><span>PDF</span><span>MOBI</span><span>AZW3</span><span>AZW</span><span>MD</span><span>DOCX</span><span>ODT</span><span>FB2</span><span>RTF</span><span>HTML</span>
+        </div>
+        <p class="format-footnote">扫描版 PDF 以原页方式阅读 · 不支持 DRM 保护的电子书</p>
+      </section>
+
+      <section class="download-section" id="download">
+        <div class="download-inner section-wrap">
+          <div class="download-copy">
+            <div class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> 你的下一本书，随时可以开始</div>
+            <h2>留一盏灯，<br />等你翻开书。</h2>
+            <p>WeBook 丹青阅读 · Windows 与 Android</p>
+          </div>
+          <a class="button button-paper" href="https://github.com/eionlux/novel_reader/releases/latest" target="_blank" rel="noreferrer">
+            <span class="download-icon" aria-hidden="true">↓</span><span><strong>前往下载</strong><small>选择适合你的版本</small></span><span class="download-arrow" aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer section-wrap">
+      <a class="brand footer-brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7.5 5.5h14a3 3 0 0 1 3 3v18l-10-5-10 5v-18a3 3 0 0 1 3-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M11 11h8M11 15h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="brand-copy"><strong>WeBook</strong><span>丹青阅读</span></span></a>
+      <span class="footer-note">愿每一本书，都有安静读完的时间。</span>
+      <a class="footer-github" href="https://github.com/eionlux/novel_reader" target="_blank" rel="noreferrer">在 GitHub 查看项目 <span aria-hidden="true">↗</span></a>
+    </footer>
+  </body>
+</html>

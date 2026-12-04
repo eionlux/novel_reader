@@ -8,6 +8,7 @@ import 'services/cloud_account_service.dart';
 import 'services/nutstore_account_sync.dart';
 import 'services/nutstore_service.dart';
 import 'ui/app_theme.dart';
+import 'ui/glass/glass_probe.dart';
 import 'ui/main_shell.dart';
 
 Future<void> main() async {
@@ -16,6 +17,15 @@ Future<void> main() async {
   await CloudAccountService.instance.load();
   await NutstoreService.instance.load();
   NutstoreAccountSync.instance.start();
+  // 玻璃折射靠图集采样，采样方向因后端而异；必须在首帧之前定下来，
+  // 否则第一帧画错之后不会自己纠正。首次启动探一次并存盘，之后读缓存零开销。
+  final flip = await GlassProbe.detect(
+    cached: AppSettings.instance.glassFlip,
+  );
+  if (flip != null && flip != AppSettings.instance.glassFlip) {
+    AppSettings.instance.glassFlip = flip;
+    await AppSettings.instance.save();
+  }
   runApp(const DanQingReaderApp());
 }
 
