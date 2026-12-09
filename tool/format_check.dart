@@ -154,7 +154,7 @@ Uint8List buildSampleMobi() {
   return out.takeBytes();
 }
 
-void main() {
+Future<void> main() async {
   var failures = 0;
   void check(bool ok, String label) {
     print('${ok ? "PASS" : "FAIL"}  $label');
@@ -162,7 +162,7 @@ void main() {
   }
 
   // EPUB
-  final epub = EpubParser.parse(buildSampleEpub());
+  final epub = await EpubParser.parse(buildSampleEpub());
   check(epub != null, 'EPUB 能解析');
   if (epub != null) {
     check(epub.title == '测试之书', 'EPUB 书名 = ${epub.title}');
@@ -192,3 +192,5 @@ void main() {
 
   print(failures == 0 ? '\n全部通过' : '\n$failures 项失败');
 }
+
+

@@ -548,6 +548,9 @@ class MainActivity : FlutterActivity() {
     private fun withBookExtension(uri: Uri, name: String): String {
         val supported = Regex("\\.(txt|md|epub|mobi|azw3|azw|pdf|docx|odt|fb2|rtf|html?)$", RegexOption.IGNORE_CASE)
         if (supported.containsMatchIn(name)) return name
+        // 显示名可能被系统去掉扩展名，先从 uri 里捞一次原始文件名
+        val fromUri = supported.find(uri.lastPathSegment ?: "")?.value
+        if (fromUri != null) return name + fromUri.lowercase()
         val extension = when (contentResolver.getType(uri)) {
             "application/epub+zip" -> ".epub"
             "application/x-mobipocket-ebook" -> ".mobi"
@@ -558,10 +561,35 @@ class MainActivity : FlutterActivity() {
             "application/x-fictionbook" -> ".fb2"
             "application/rtf" -> ".rtf"
             "text/html" -> ".html"
-            "text/plain", "text/markdown" -> ".txt"
+            "text/markdown" -> ".md"
+            // text/plain 里既有 txt 也有 md：看一眼内容开头再决定
+            "text/plain" -> if (looksLikeMarkdown(uri)) ".md" else ".txt"
             else -> ""
         }
         return name + extension
+    }
+
+    /// 读文件头几百字节，判断是不是 Markdown（标题 / 围栏 / 图片语法）。
+    private fun looksLikeMarkdown(uri: Uri): Boolean {
+        return try {
+            val head = contentResolver.openInputStream(uri)?.use { input ->
+                val buf = ByteArray(2048)
+                val n = input.read(buf)
+                if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+            } ?: return false
+            val text = head
+            var headings = 0
+            var markers = 0
+            for (line in text.split("\n")) {
+                val t = line.trim()
+                if (Regex("^#{1,6}\\s+\\S").containsMatchIn(t)) headings++
+                if (Regex("^!\\[[^\\]]*\\]\\([^)]+\\)").containsMatchIn(t)) markers++
+                if (t.startsWith("```") || t.startsWith("> ")) markers++
+            }
+            headings >= 2 || (headings >= 1 && markers >= 1)
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun queryDisplayName(uri: Uri): String? {

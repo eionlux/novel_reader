@@ -1,5 +1,9 @@
+import 'dart:io';
 import 'dart:typed_data';
 
+import '../reader/rich_doc.dart';
+import 'app_paths.dart';
+import 'html_blocks.dart';
 import 'html_text.dart';
 import 'zip_reader.dart';
 
@@ -10,7 +14,10 @@ class RawChapter {
   /// 该章对应的 EPUB 内部文件路径，用来识别 `cave.xhtml` 这类内部文件名标题。
   final String sourcePath;
 
-  const RawChapter(this.title, this.text, {this.sourcePath = ''});
+  /// 带插图的块化正文（封面页、插图页靠它显示图片）。
+  final RichDoc? rich;
+
+  const RawChapter(this.title, this.text, {this.sourcePath = '', this.rich});
 }
 
 class EpubBook {
@@ -26,8 +33,9 @@ class EpubBook {
 
 /// EPUB 解析：ZIP → container.xml → OPF（manifest + spine）→ 依次抽取 XHTML 正文。
 /// 目录标题优先取 NCX 导航，其次取正文里的 h1/h2。
+/// 正文里的 <img> 会被解包到本地缓存，作为插图块参与排版。
 class EpubParser {
-  static EpubBook? parse(Uint8List bytes) {
+  static Future<EpubBook?> parse(Uint8List bytes) async {
     final zip = ZipArchive.open(bytes);
     if (zip == null) return null;
 
@@ -168,7 +176,7 @@ class EpubParser {
       }
     }
 
-    // 6. 逐章抽取正文
+    // 6. 逐章抽取正文（图片解包成本地文件，作为插图块）
     final chapters = <RawChapter>[];
     for (var i = 0; i < spine.length; i++) {
       final path = _resolve(baseDir, spine[i]);
@@ -176,16 +184,65 @@ class EpubParser {
       if (key == null) continue;
       final html = zip.readText(key);
       if (html == null) continue;
-      final text = htmlToText(html).trim();
-      if (text.isEmpty) continue;
+      final chapterDir = path.contains('/')
+          ? path.substring(0, path.lastIndexOf('/') + 1)
+          : '';
+      final doc = await htmlToRichDoc(
+        html,
+        resolveImage: (src) async {
+          final zipPath = _resolve(chapterDir, src);
+          return _saveImage(zip, zipPath);
+        },
+      );
+      final text = doc.plainText.trim();
+      final hasImage = doc.blocks.any((b) => b.isImage);
+      if (text.isEmpty && !hasImage) continue;
       final title =
           tocTitles[path] ??
           extractHtmlTitle(html) ??
           '第 ${chapters.length + 1} 节';
-      chapters.add(RawChapter(title, text, sourcePath: path));
+      chapters.add(
+        RawChapter(title, text, sourcePath: path, rich: doc),
+      );
     }
     if (chapters.isEmpty) return null;
     return EpubBook(title: title, author: author, chapters: chapters);
+  }
+
+  /// 把包内图片写到本地插图缓存，返回文件路径；同内容文件已存在就直接复用。
+  /// 文件名用「图片字节内容哈希」而不是 zip 内路径，避免不同书里同名
+  /// `OEBPS/Images/cover.jpg` 互相串图。
+  static String? _saveImage(ZipArchive zip, String zipPath) {
+    try {
+      final key = zip.findEntry(zipPath);
+      if (key == null) return null;
+      final bytes = zip.read(key);
+      if (bytes == null || bytes.isEmpty) return null;
+      final dir = Directory(AppPaths.assetsDir);
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final dot = key.lastIndexOf('.');
+      final ext = dot > 0 && key.length - dot <= 6
+          ? key.substring(dot).toLowerCase()
+          : '.img';
+      final name = 'z${_contentHash(bytes)}$ext';
+      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      if (!file.existsSync()) file.writeAsBytesSync(bytes);
+      return file.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 稳定的内容哈希（FNV-1a 64 位 + 长度），跨进程一致，避免串图。
+  static String _contentHash(Uint8List bytes) {
+    const p = 0x100000001b3;
+    var h = 0xcbf29ce484222325 & 0xFFFFFFFFFFFF;
+    for (final b in bytes) {
+      h ^= b;
+      h = (h * p) & 0xFFFFFFFFFFFF;
+    }
+    final salt = bytes.length & 0xFFFFF;
+    return '${h.toRadixString(16).padLeft(12, '0')}${salt.toRadixString(16).padLeft(5, '0')}';
   }
 
   static String? _metaText(String opf, String tag) {

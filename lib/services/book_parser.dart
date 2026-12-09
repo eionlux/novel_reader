@@ -62,10 +62,20 @@ Future<ParsedBook?> parseBookFile(String path) async {
       );
     case 'txt':
       final decoded = decodeTextBytes(bytes);
+      // 有些导入路径会把 .md 存成 .txt（系统 MIME 只报 text/plain），
+      // 这里按内容补判一次，避免 Markdown 被当纯文本压平。
+      if (looksLikeMarkdown(decoded.text)) {
+        final md = await _fromMarkdownFile(
+          decoded.text,
+          path: path,
+          baseName: baseName,
+        );
+        if (md != null) return md;
+      }
       return parseBookText(decoded.text, fallbackTitle: baseName);
     case 'epub':
       try {
-        final epub = EpubParser.parse(bytes);
+        final epub = await EpubParser.parse(bytes);
         if (epub == null) return null;
         return _fromRawChapters(
           epub.title == '未命名' ? baseName : epub.title,
@@ -137,6 +147,31 @@ Future<ParsedBook?> parseBookFile(String path) async {
     default:
       return null;
   }
+}
+
+/// 判断一段纯文本是不是 Markdown：标题行、代码围栏、图片语法、引用等特征加权。
+/// 只在导入时用来纠偏 `.txt` 后缀的 Markdown 文件，普通小说不会被误判。
+bool looksLikeMarkdown(String text) {
+  final sample = text.length > 20000 ? text.substring(0, 20000) : text;
+  var headings = 0;
+  var fences = 0;
+  var images = 0;
+  var quotes = 0;
+  for (final line in sample.split('\n')) {
+    if (RegExp(r'^\s{0,3}#{1,6}\s+\S').hasMatch(line)) {
+      headings++;
+    } else if (RegExp(r'^\s{0,3}(```|~~~)').hasMatch(line)) {
+      fences++;
+    } else if (RegExp(r'^\s*!\[[^\]]*\]\([^)]+\)').hasMatch(line)) {
+      images++;
+    } else if (RegExp(r'^\s{0,3}>\s?\S').hasMatch(line)) {
+      quotes++;
+    }
+  }
+  if (headings >= 2) return true;
+  if (headings >= 1 && (fences >= 2 || images >= 1 || quotes >= 1)) return true;
+  if (images >= 1 && text.contains('**')) return true;
+  return false;
 }
 
 /// Markdown 书籍：按标题切章，正文保留成块（标题 / 列表 / 引用 / 代码 / 插图），
@@ -249,6 +284,25 @@ ParsedBook _fromRawChapters(String title, String author, List<RawChapter> raw) {
   final chapters = <Chapter>[];
   var acc = 0;
   for (var i = 0; i < raw.length; i++) {
+    final rich = raw[i].rich;
+    if (rich != null && rich.blocks.isNotEmpty) {
+      final text = rich.plainText;
+      chapters.add(
+        Chapter(
+          index: chapters.length,
+          title: cleanChapterTitle(
+            raw[i].title,
+            fallbackIndex: chapters.length,
+            sourcePath: raw[i].sourcePath,
+          ),
+          charStart: acc,
+          text: text,
+          rich: rich,
+        ),
+      );
+      acc += text.length;
+      continue;
+    }
     final text = indentParagraphs(normalizeText(raw[i].text));
     if (text.trim().isEmpty) continue;
     chapters.add(

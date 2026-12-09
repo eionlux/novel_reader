@@ -580,7 +580,7 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.info_outline,
               title: L.t('WeBook'),
               subtitle:
-                  'v1.14.0 · 双端阅读器 · 账号 + 会员 · 坚果云 WebDAV 同步 · 阅读进度跨设备同步',
+                  'v1.14.5 · 双端阅读器 · 账号 + 会员 · 坚果云 WebDAV 同步 · 阅读进度跨设备同步',
               onTap: null,
               // 长按：换机后玻璃折射方向不对时的兜底开关。
               onLongPress: _showGlassDirection,
@@ -1565,4 +1565,9 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 }
+
+
+
+
+
 

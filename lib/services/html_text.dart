@@ -14,6 +14,12 @@ String htmlToText(String html) {
     '',
   );
   s = s.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+  // 去掉 <head> 整段（否则 <title> 里的 "cover" 之类会混进正文）
+  s = s.replaceAll(
+    RegExp(r'<head[\s\S]*?</head\s*>', caseSensitive: false),
+    '',
+  );
+  s = s.replaceAll(RegExp(r'<title[\s\S]*?</title\s*>', caseSensitive: false), '');
   // 块级标签与换行标签转换为换行
   s = s.replaceAll(RegExp(r'<br\s*/?\s*>', caseSensitive: false), '\n');
   s = s.replaceAll(

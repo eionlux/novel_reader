@@ -106,6 +106,10 @@ class AppPaths {
   static String get coversDir =>
       Platform.isAndroid ? '$appData/covers' : '$appData\\covers';
 
+  /// 书内插图缓存目录（EPUB 等格式解包出来的图片）。
+  static String get assetsDir =>
+      Platform.isAndroid ? '$appData/assets' : '$appData\\assets';
+
   /// 阅读历史统计：每本书累计时长、次数、最近阅读，以及每日时长。
   static String get readingStatsFile => Platform.isAndroid
       ? '$appData/reading_stats.json'
@@ -120,7 +124,7 @@ class AppPaths {
       _androidRoot = root;
     }
 
-    for (final d in [appData, booksDir, coversDir]) {
+    for (final d in [appData, booksDir, coversDir, assetsDir]) {
       final dir = Directory(d);
       if (!await dir.exists()) {
         await dir.create(recursive: true);

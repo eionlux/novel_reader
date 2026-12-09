@@ -115,7 +115,7 @@ class LibraryService extends ChangeNotifier {
           ..chapterCount = parsed.chapters.length
           ..fileSize = size
           ..parserVersion = kParserVersion
-          ..format = extensionOf(book.filePath)
+          ..format = await _detectFormat(book.filePath)
           ..scannedPdf = parsed.scannedPdf
           ..pdfPages = parsed.pdfPages
           ..updatedAt = DateTime.now();
@@ -174,6 +174,17 @@ class LibraryService extends ChangeNotifier {
     return added;
   }
 
+  /// 格式标签：有些 .md 会以 .txt 落盘（系统只报 text/plain），按内容纠偏。
+  Future<String> _detectFormat(String path) async {
+    final ext = extensionOf(path);
+    if (ext != 'txt') return ext;
+    try {
+      final text = decodeTextBytes(await File(path).readAsBytes()).text;
+      if (looksLikeMarkdown(text)) return 'md';
+    } catch (_) {}
+    return ext;
+  }
+
   Future<Book?> importFile(String path, {bool quiet = false}) async {
     if (!isSupportedBookFile(path)) return null;
     final file = File(path);
@@ -202,7 +213,7 @@ class LibraryService extends ChangeNotifier {
       fileSize: size,
       parserVersion: kParserVersion,
       inShelf: existing >= 0 ? books[existing].inShelf : false,
-      format: extensionOf(path),
+      format: await _detectFormat(path),
       favorite: existing >= 0 ? books[existing].favorite : false,
       trashed: existing >= 0 ? books[existing].trashed : false,
       shelfId: existing >= 0 ? books[existing].shelfId : '',
