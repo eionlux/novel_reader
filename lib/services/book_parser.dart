@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../models/book.dart';
 import 'chapter_parser.dart';
 import 'epub_parser.dart';
+import 'markdown_parser.dart';
 import 'mobi_parser.dart';
 import 'office_parser.dart';
 import 'pdf_text_parser.dart';
@@ -27,7 +28,7 @@ const List<String> kSupportedExtensions = [
 ];
 
 const String kFormatDescription =
-    'TXT / EPUB / MOBI / AZW3 / PDF / DOCX / ODT / FB2 / RTF / HTML';
+    'TXT / Markdown / EPUB / MOBI / AZW3 / PDF / DOCX / ODT / FB2 / RTF / HTML';
 
 const String kFormatHint = '扫描版 PDF 以原页模式阅读；旧版 DOC 请另存为 DOCX';
 
@@ -54,9 +55,10 @@ Future<ParsedBook?> parseBookFile(String path) async {
   switch (ext) {
     case 'md':
       final decoded = decodeTextBytes(bytes);
-      return parseBookText(
-        _markdownToText(decoded.text),
-        fallbackTitle: baseName,
+      return await _fromMarkdownFile(
+        decoded.text,
+        path: path,
+        baseName: baseName,
       );
     case 'txt':
       final decoded = decodeTextBytes(bytes);
@@ -137,7 +139,57 @@ Future<ParsedBook?> parseBookFile(String path) async {
   }
 }
 
-ParsedBook _fromDocument(ParsedDocument doc, String baseName) {  final title = doc.title.isEmpty ? baseName : doc.title;
+/// Markdown 书籍：按标题切章，正文保留成块（标题 / 列表 / 引用 / 代码 / 插图），
+/// 阅读页按块排版，图片会真正画出来，不再用 alt 文字占位。
+Future<ParsedBook?> _fromMarkdownFile(
+  String raw, {
+  required String path,
+  required String baseName,
+}) async {
+  final dir = File(path).parent.path;
+  final mdChapters = await parseMarkdownChapters(
+    raw,
+    baseDir: dir,
+    fallbackTitle: baseName,
+  );
+  if (mdChapters.isEmpty) return null;
+
+  final chapters = <Chapter>[];
+  var acc = 0;
+  for (final c in mdChapters) {
+    final doc = c.doc;
+    final hasImage = doc.blocks.any((b) => b.isImage);
+    if (doc.plainText.trim().isEmpty && !hasImage) continue;
+    chapters.add(
+      Chapter(
+        index: chapters.length,
+        title: c.title,
+        charStart: acc,
+        text: doc.plainText,
+        rich: doc,
+      ),
+    );
+    acc += doc.plainText.length;
+  }
+  if (chapters.isEmpty) return null;
+
+  final h1 = RegExp(r'^#\s+(.+)$', multiLine: true).firstMatch(raw);
+  var title = baseName;
+  if (h1 != null) {
+    final t = h1.group(1)!.trim();
+    if (t.isNotEmpty && t.length <= 60) title = t;
+  }
+
+  return ParsedBook(
+    title: title,
+    author: '佚名',
+    chapters: chapters,
+    charCount: acc,
+  );
+}
+
+ParsedBook _fromDocument(ParsedDocument doc, String baseName) {
+  final title = doc.title.isEmpty ? baseName : doc.title;
   final author = doc.author.isEmpty ? '佚名' : doc.author;
   final chapters = doc.chapters;
   if (chapters != null && chapters.isNotEmpty) {
@@ -229,52 +281,3 @@ ParsedBook _fromRawChapters(String title, String author, List<RawChapter> raw) {
   );
 }
 
-/// 把 Markdown 转成可读纯文本：去掉链接地址（尤其是网页导出时那种
-/// `(#%E7%88%B1%E6%83%85...)` 锚点）、图片语法、标题井号、加粗符号等。
-String _markdownToText(String raw) {
-  var text = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-  // 去掉 YAML front matter
-  if (text.startsWith('---\n')) {
-    final end = text.indexOf('\n---', 4);
-    if (end > 0 && end < 4000) text = text.substring(end + 4);
-  }
-  // 代码块围栏只保留内容
-  text = text.replaceAll(RegExp(r'^```[^\n]*$', multiLine: true), '');
-  // 图片 ![alt](url) -> alt
-  text = text.replaceAllMapped(
-    RegExp(r'!\[([^\]]*)\]\([^)]*\)'),
-    (m) => m.group(1) ?? '',
-  );
-  // 链接 [text](url) -> text
-  text = text.replaceAllMapped(
-    RegExp(r'\[([^\]]*)\]\([^)]*\)'),
-    (m) => m.group(1) ?? '',
-  );
-  // 引用式链接 [text][id] 与定义 [id]: url
-  text = text.replaceAll(RegExp(r'^\[[^\]]+\]:.*$', multiLine: true), '');
-  text = text.replaceAllMapped(
-    RegExp(r'\[([^\]]+)\]\[[^\]]*\]'),
-    (m) => m.group(1) ?? '',
-  );
-  // 裸 HTML 标签
-  text = text.replaceAll(RegExp(r'<[^>\n]{1,80}>'), '');
-  // 标题井号
-  text = text.replaceAll(RegExp(r'^#{1,6}\s*', multiLine: true), '');
-  // 分隔线
-  text = text.replaceAll(RegExp(r'^[ \t]*([-*_])\1{2,}[ \t]*$', multiLine: true), '');
-  // 引用符号
-  text = text.replaceAll(RegExp(r'^>\s?', multiLine: true), '');
-  // 列表符号保留层级感
-  text = text.replaceAll(RegExp(r'^[ \t]*[-*+]\s+', multiLine: true), '· ');
-  // 加粗 / 斜体 / 删除线
-  text = text.replaceAll(RegExp(r'\*\*([^*]+)\*\*'), r'$1');
-  text = text.replaceAll(RegExp(r'__([^_]+)__'), r'$1');
-  text = text.replaceAll(RegExp(r'~~([^~]+)~~'), r'$1');
-  text = text.replaceAll(RegExp(r'(?<![\w*])\*([^*\n]+)\*(?![\w*])'), r'$1');
-  text = text.replaceAll(RegExp(r'(?<![\w_])_([^_\n]+)_(?![\w_])'), r'$1');
-  // 行内代码反引号
-  text = text.replaceAll(RegExp(r'`([^`\n]+)`'), r'$1');
-  // 连续空行收敛
-  text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n');
-  return text;
-}

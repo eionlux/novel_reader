@@ -1,14 +1,21 @@
+import '../reader/rich_doc.dart';
+
 class Chapter {
   final int index;
   final String title;
   final int charStart;
   final String text;
 
+  /// Markdown 书籍的块化正文：有值时分页与绘制都按块走，
+  /// 图片、标题字号、代码块才能显示出来。
+  final RichDoc? rich;
+
   const Chapter({
     required this.index,
     required this.title,
     required this.charStart,
     required this.text,
+    this.rich,
   });
 
   int get charCount => text.length;

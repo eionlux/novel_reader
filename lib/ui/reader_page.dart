@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../models/book.dart';
 import '../reader/paginator.dart';
+import '../reader/rich_doc.dart';
 import '../services/bookmark_service.dart';
 import '../services/library_service.dart';
 import '../services/nutstore_service.dart';
@@ -16,6 +17,7 @@ import '../services/reading_stats_service.dart';
 import 'page_flip.dart';
 import 'reader_paper.dart';
 import 'reader_sheets.dart';
+import 'rich_page_view.dart';
 
 class ReaderPage extends StatefulWidget {
   final Book book;
@@ -202,11 +204,10 @@ class _ReaderPageState extends State<ReaderPage>
     // 逐 tick 应用会把帧预算吃光。设置变更由 _handleSettingsChanged 去抖提交。
     final pages = _pageCache.putIfAbsent(
       key,
-      () => paginate(
-        text: chapter.text,
-        style: _settings.textStyle,
-        width: width - _settings.marginH * 2,
-        height: height - _pagePadTop - _pagePadBottom,
+      () => _paginateChapter(
+        chapter,
+        width - _settings.marginH * 2,
+        height - _pagePadTop - _pagePadBottom,
       ),
     );
     _pages = pages;
@@ -226,6 +227,30 @@ class _ReaderPageState extends State<ReaderPage>
 
   int _currentPageSafe() =>
       _pageIndex.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
+
+  /// 按章节内容选排版方式：Markdown 走块排版（能排图片 / 标题 / 代码），
+  /// 其余格式仍是整章纯文本按行切页。
+  List<TextPage> _paginateChapter(
+    Chapter chapter,
+    double width,
+    double height,
+  ) {
+    final rich = chapter.rich;
+    if (rich != null && rich.blocks.isNotEmpty) {
+      return paginateRich(
+        doc: rich,
+        base: _settings.textStyle,
+        width: width,
+        height: height,
+      );
+    }
+    return paginate(
+      text: chapter.text,
+      style: _settings.textStyle,
+      width: width,
+      height: height,
+    );
+  }
 
   /// 当前章排好后，趁空闲把相邻章节的页表先排进缓存。
   /// 翻到下一/上一章时直接命中缓存，避免翻页动画期间出现 20–32ms 的整章排版卡顿。
@@ -253,11 +278,10 @@ class _ReaderPageState extends State<ReaderPage>
       if (i < 0 || i >= _chapters.length) continue;
       final key = _layoutKeyFor(i, width, height);
       if (_pageCache.containsKey(key)) continue;
-      _pageCache[key] = paginate(
-        text: _chapters[i].text,
-        style: _settings.textStyle,
-        width: width - _settings.marginH * 2,
-        height: height - _pagePadTop - _pagePadBottom,
+      _pageCache[key] = _paginateChapter(
+        _chapters[i],
+        width - _settings.marginH * 2,
+        height - _pagePadTop - _pagePadBottom,
       );
       if (_pageCache.length > 48) {
         _pageCache.removeWhere((k, _) => k != key && k != _pageKey);
@@ -268,8 +292,7 @@ class _ReaderPageState extends State<ReaderPage>
     }
   }
 
-  int _currentCharOffset() {
-    if (_pages.isEmpty) return 0;
+  int _currentCharOffset() {    if (_pages.isEmpty) return 0;
     return _pages[_currentPageSafe()].start;
   }
 
@@ -325,11 +348,7 @@ class _ReaderPageState extends State<ReaderPage>
       _scheduleSave();
       return;
     }
-    if (_pageIndex == _pages.length - 1) {
-      _markFlip();
-      setState(() => _pageIndex = _pages.length); // 末页：本章完卡片
-      return;
-    }
+    // 末页：不再插入「本章完」卡片，直接翻到下一章的第一页。
     if (_chapterIndex < _chapters.length - 1) {
       _goChapter(_chapterIndex + 1);
     } else {
@@ -341,13 +360,10 @@ class _ReaderPageState extends State<ReaderPage>
     if (_pages.isEmpty) return;
     _forward = false;
     if (_pageIndex > 0) {
-      final target = _pageIndex >= _pages.length
-          ? _pages.length - 1
-          : _pageIndex - 1;
       _markFlip();
       setState(() {
-        _pageIndex = target;
-        _anchorChar = _pages[target].start;
+        _pageIndex--;
+        _anchorChar = _pages[_pageIndex].start;
       });
       _scheduleSave();
       return;
@@ -663,14 +679,14 @@ class _ReaderPageState extends State<ReaderPage>
 
   Widget _pageArea(ReaderSkin skin) {
     final chapter = _chapters[_chapterIndex];
-    final atEnd = _pages.isNotEmpty && _pageIndex >= _pages.length;
+    final page = _pages.isEmpty ? null : _pages[_currentPageSafe()];
     final Widget content;
-    if (_pages.isEmpty) {
+    if (page == null) {
       content = const SizedBox.shrink();
-    } else if (atEnd) {
-      content = _endCard(skin);
+    } else if (chapter.rich != null && page.segs != null) {
+      content = _richPage(skin, chapter.rich!, page);
     } else {
-      content = _pageText(skin, chapter.text, _pages[_currentPageSafe()]);
+      content = _pageText(skin, chapter.text, page);
     }
     final pageId =
         'c$_chapterIndex|p$_pageIndex|n${_pages.length}|m${_settings.marginH}';
@@ -707,6 +723,19 @@ class _ReaderPageState extends State<ReaderPage>
         animate: _animateFlip,
         child: content,
       ),
+    );
+  }
+
+  /// Markdown 页：按块画出来（标题字号、引用条、代码底色、插图）。
+  Widget _richPage(ReaderSkin skin, RichDoc doc, TextPage page) {
+    final width = (_lastLayoutW - _settings.marginH * 2).clamp(1.0, 4000.0);
+    final height = math.max(1.0, _lastLayoutH - _pagePadTop - _pagePadBottom);
+    return RichPageView(
+      doc: doc,
+      page: page,
+      settings: _settings,
+      contentWidth: width,
+      contentHeight: height,
     );
   }
 
@@ -815,76 +844,6 @@ class _ReaderPageState extends State<ReaderPage>
     return Icons.battery_1_bar;
   }
 
-  Widget _endCard(ReaderSkin skin) {
-    final isLast = _chapterIndex >= _chapters.length - 1;
-    return PaperBackground(
-      skin: skin,
-      child: SizedBox.expand(
-        child: Padding(
-          padding: const EdgeInsets.all(36),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.auto_stories_outlined,
-                  size: 44,
-                  color: skin.accent.withValues(alpha: 0.7),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  isLast ? '全书完' : '本章完',
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: skin.foreground,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: _settings.fontFamily,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _chapterTitle,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: skin.foreground.withValues(alpha: 0.55),
-                  ),
-                ),
-                const SizedBox(height: 26),
-                if (!isLast)
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: skin.accent.withValues(alpha: 0.9),
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () => _goChapter(_chapterIndex + 1),
-                    child: Text(
-                      '下一章 · ${_chapters[_chapterIndex + 1].title}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  )
-                else
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: skin.accent.withValues(alpha: 0.9),
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    child: const Text('返回书架'),
-                  ),
-                const SizedBox(height: 10),
-                TextButton(
-                  onPressed: _openToc,
-                  child: Text('查看目录', style: TextStyle(color: skin.accent)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   /// 第一层：菜单层（返回 / 选项 / 搜索 / 目录 / 书签 / 主题 / 全书进度）
   Widget _chromeLayer(ReaderSkin skin) {
@@ -1139,3 +1098,5 @@ class _ReaderPageState extends State<ReaderPage>
     );
   }
 }
+
+

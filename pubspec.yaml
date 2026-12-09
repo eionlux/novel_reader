@@ -1,7 +1,7 @@
 name: novel_reader
 description: "WeBook · 本地小说阅读器"
 publish_to: 'none'
-version: 1.13.1+4035
+version: 1.14.0+4036
 
 environment:
   sdk: ^3.12.2
@@ -54,3 +54,4 @@ flutter:
     - family: ZCOOLXiaoWei
       fonts:
         - asset: assets/fonts/ZCOOLXiaoWei-Regular.ttf
+

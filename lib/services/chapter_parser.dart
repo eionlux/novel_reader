@@ -1,7 +1,7 @@
 import '../models/book.dart';
 
 /// 解析器版本：解析规则发生变化时递增，书库中记录的旧版本会在启动时自动重新解析。
-const int kParserVersion = 8;
+const int kParserVersion = 9;
 
 const Map<String, int> _englishNumbers = {
   'one': 1,

@@ -10,6 +10,7 @@ import 'app_paths.dart';
 import 'book_parser.dart';
 import 'chapter_parser.dart';
 import 'nutstore_service.dart';
+import 'text_codec.dart';
 
 class LibraryService extends ChangeNotifier {
   LibraryService._();
@@ -261,7 +262,39 @@ class LibraryService extends ChangeNotifier {
     if (!await target.exists()) {
       await source.copy(target.path);
     }
+    if (extensionOf(target.path) == 'md') {
+      await _copyMarkdownImages(source, target);
+    }
     return importFile(target.path);
+  }
+
+  /// md 外部导入时把正文里引用的本地图片一并复制进书库目录，
+  /// 否则换到书库路径后相对路径全部失效，插图就只剩占位文字。
+  Future<void> _copyMarkdownImages(File source, File target) async {
+    try {
+      final bytes = await source.readAsBytes();
+      final text = decodeTextBytes(bytes).text;
+      final dir = source.parent.path;
+      final targetDir = target.parent.path;
+      final matches = RegExp(
+        r'!\[[^\]]*\]\(([^)\s]+)',
+      ).allMatches(text);
+      for (final m in matches) {
+        final raw = m.group(1)!;
+        if (raw.startsWith('http://') || raw.startsWith('https://')) continue;
+        final rel = Uri.decodeFull(raw).replaceAll('\\', '/');
+        if (rel.startsWith('/') || (rel.length > 2 && rel[1] == ':')) continue;
+        final from = File('$dir${Platform.pathSeparator}$rel');
+        if (!await from.exists()) continue;
+        final to = File('$targetDir${Platform.pathSeparator}$rel');
+        if (await to.exists()) continue;
+        final parent = to.parent;
+        if (!await parent.exists()) await parent.create(recursive: true);
+        await from.copy(to.path);
+      }
+    } catch (error) {
+      debugPrint('复制 md 插图失败: $error');
+    }
   }
 
   Future<List<Chapter>> chaptersFor(Book book) async {
