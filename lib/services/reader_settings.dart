@@ -257,6 +257,9 @@ class ReaderSettings {
   /// 阅读页底部状态栏：时间、电量、书名、进度
   bool showStatusBar;
 
+  /// 音量键翻页：上键上一页、下键下一页（仅阅读页生效）
+  bool volumePaging;
+
   ReaderSettings({
     this.fontSize = 19,
     this.lineHeight = 1.9,
@@ -269,6 +272,7 @@ class ReaderSettings {
     this.textAlign = 'left',
     this.immersive = false,
     this.showStatusBar = true,
+    this.volumePaging = true,
   });
 
   ReaderSkin get skin => skinById(skinId);
@@ -302,6 +306,7 @@ class ReaderSettings {
     String? textAlign,
     bool? immersive,
     bool? showStatusBar,
+    bool? volumePaging,
   }) => ReaderSettings(
     fontSize: fontSize ?? this.fontSize,
     lineHeight: lineHeight ?? this.lineHeight,
@@ -314,6 +319,7 @@ class ReaderSettings {
     textAlign: textAlign ?? this.textAlign,
     immersive: immersive ?? this.immersive,
     showStatusBar: showStatusBar ?? this.showStatusBar,
+    volumePaging: volumePaging ?? this.volumePaging,
   );
 
   Map<String, dynamic> toJson() => {
@@ -328,6 +334,7 @@ class ReaderSettings {
     'textAlign': textAlign,
     'immersive': immersive,
     'showStatusBar': showStatusBar,
+    'volumePaging': volumePaging,
   };
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) => ReaderSettings(
@@ -342,6 +349,7 @@ class ReaderSettings {
     textAlign: json['textAlign'] as String? ?? 'left',
     immersive: json['immersive'] as bool? ?? false,
     showStatusBar: json['showStatusBar'] as bool? ?? true,
+    volumePaging: json['volumePaging'] as bool? ?? true,
   );
 
   static Future<ReaderSettings> load() async {

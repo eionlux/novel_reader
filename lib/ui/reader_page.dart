@@ -14,6 +14,7 @@ import '../services/library_service.dart';
 import '../services/nutstore_service.dart';
 import '../services/reader_settings.dart';
 import '../services/reading_stats_service.dart';
+import '../services/volume_paging.dart';
 import 'page_flip.dart';
 import 'reader_paper.dart';
 import 'reader_sheets.dart';
@@ -102,6 +103,20 @@ class _ReaderPageState extends State<ReaderPage>
     });
     unawaited(_lib.touchOpened(widget.book));
     ReadingStatsService.instance.startSession(widget.book);
+    unawaited(_syncVolumePaging());
+  }
+
+  /// 音量键翻页开关跟随阅读设置：开 = 上键上一页 / 下键下一页。
+  Future<void> _syncVolumePaging() {
+    if (!_settings.volumePaging) return VolumePaging.disable();
+    return VolumePaging.enable(
+      onPrev: () {
+        if (mounted && _ready) _prevPage();
+      },
+      onNext: () {
+        if (mounted && _ready) _nextPage();
+      },
+    );
   }
 
   @override
@@ -161,6 +176,7 @@ class _ReaderPageState extends State<ReaderPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ReadingStatsService.instance.endSession();
+    unawaited(VolumePaging.disable());
     _saveTimer?.cancel();
     _layoutCommitTimer?.cancel();
     _precacheTimer?.cancel();
@@ -552,6 +568,7 @@ class _ReaderPageState extends State<ReaderPage>
       _pageKey = '';
     });
     unawaited(_applyImmersive(next));
+    unawaited(_syncVolumePaging());
     unawaited(next.save());
   }
 

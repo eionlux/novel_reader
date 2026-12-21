@@ -9,6 +9,8 @@ import '../services/library_service.dart';
 import '../services/nutstore_service.dart';
 import '../services/pdf_render_service.dart';
 import '../services/reading_stats_service.dart';
+import '../services/reader_settings.dart';
+import '../services/volume_paging.dart';
 import 'app_theme.dart';
 
 /// 扫描版 PDF：没有文字层，直接逐页显示系统渲染的原页图片。
@@ -40,6 +42,28 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     ReadingStatsService.instance.startSession(widget.book);
     _resolveTotal();
     _enterImmersive();
+    _initVolumePaging();
+  }
+
+  /// 音量键翻页与文字书共用同一个开关（阅读设置里的「音量键翻页」）。
+  Future<void> _initVolumePaging() async {
+    final settings = await ReaderSettings.load();
+    if (!mounted || !settings.volumePaging) return;
+    await VolumePaging.enable(
+      onPrev: () => _volumeTurn(-1),
+      onNext: () => _volumeTurn(1),
+    );
+  }
+
+  void _volumeTurn(int delta) {
+    if (!mounted || _total <= 0) return;
+    final target = (_page + delta).clamp(0, _total - 1);
+    if (target == _page) return;
+    _controller.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
@@ -81,6 +105,7 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ReadingStatsService.instance.endSession();
+    unawaited(VolumePaging.disable());
     _saveTimer?.cancel();
     _flushProgress();
     _controller.dispose();

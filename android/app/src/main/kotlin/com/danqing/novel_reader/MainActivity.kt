@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -18,6 +19,10 @@ class MainActivity : FlutterActivity() {
     private var openChannel: MethodChannel? = null
     private var pendingPath: String? = null
     private var dartReady = false
+
+    /** 音量键翻页：只在阅读页由 Dart 侧打开，其余页面音量键正常调音量。 */
+    private var volumeChannel: MethodChannel? = null
+    private var volumePagingEnabled = false
 
     private lateinit var oneDriveTree: OneDriveTree
     private var pendingTreePick: MethodChannel.Result? = null
@@ -50,6 +55,17 @@ class MainActivity : FlutterActivity() {
             }
 
         openChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.danqing.novel_reader/open_file")
+
+        volumeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.danqing.novel_reader/volume_paging")
+        volumeChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setEnabled" -> {
+                    volumePagingEnabled = call.arguments as? Boolean ?: false
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         openChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getPendingFile" -> {
@@ -543,6 +559,29 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** 阅读页开启音量翻页时，把音量键吃掉并转发给 Dart；长按不连翻，避免一次翻好几页。 */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (volumePagingEnabled &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            if (event == null || event.repeatCount == 0) {
+                val dir = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) "up" else "down"
+                volumeChannel?.invokeMethod("volumeKey", dir)
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (volumePagingEnabled &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun withBookExtension(uri: Uri, name: String): String {

@@ -385,6 +385,13 @@ Future<void> showReaderSettingsSheet(
                     (v) => update(settings.copyWith(showStatusBar: v)),
                   ),
                   _toggleRow(
+                    '音量键翻页',
+                    '音量上键上一页，下键下一页',
+                    settings.volumePaging,
+                    skin,
+                    (v) => update(settings.copyWith(volumePaging: v)),
+                  ),
+                  _toggleRow(
                     '正文两端对齐',
                     '让段落左右两侧更整齐',
                     settings.textAlign == 'justify',
