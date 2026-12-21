@@ -12,6 +12,10 @@ class AppPaths {
   /// Android 私有目录由系统 API 提供，避免直接操作受限的共享存储路径。
   static String? _androidRoot;
 
+  /// 仅测试用：把数据目录 / 书库目录重定向到临时目录，避免读写真实用户数据。
+  static String? debugDataRoot;
+  static String? debugBooksRoot;
+
   static String get _androidDataRoot {
     final root = _androidRoot;
     if (root == null) {
@@ -26,6 +30,8 @@ class AppPaths {
       '.';
 
   static String get appData {
+    final debug = debugDataRoot;
+    if (debug != null && debug.isNotEmpty) return debug;
     if (Platform.isAndroid) return _androidDataRoot;
     final appDataEnv = Platform.environment['APPDATA'];
     if (appDataEnv != null && appDataEnv.isNotEmpty) {
@@ -34,9 +40,13 @@ class AppPaths {
     return '$_home\\.danqing_reader';
   }
 
-  static String get booksDir => Platform.isAndroid
-      ? '$_androidDataRoot/books'
-      : '$_home\\Documents\\丹青阅读\\书库';
+  static String get booksDir {
+    final debug = debugBooksRoot;
+    if (debug != null && debug.isNotEmpty) return debug;
+    return Platform.isAndroid
+        ? '$_androidDataRoot/books'
+        : '$_home\\Documents\\丹青阅读\\书库';
+  }
 
   static String get libraryFile =>
       Platform.isAndroid ? '$appData/library.json' : '$appData\\library.json';

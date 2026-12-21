@@ -52,7 +52,8 @@ class LibraryService extends ChangeNotifier {
     books.clear();
     _chapterCache.clear();
     final file = File(AppPaths.libraryFile);
-    if (await file.exists()) {
+    final hadLibraryFile = await file.exists();
+    if (hadLibraryFile) {
       try {
         final raw = jsonDecode(await file.readAsString());
         books.addAll(
@@ -80,9 +81,16 @@ class LibraryService extends ChangeNotifier {
         } catch (_) {}
       }
     }
-    await _ensureSampleBook();
+    // 示例书《青崖记》只在首次安装（既没有 library.json，也没有可迁移的旧书库）时
+    // 植入。以前每次 load()（启动、书架刷新）都会检查文件并把书补回来，用户从
+    // 回收站永久删除后一重启它又出现，表现就是《青崖记》怎么删都删不掉。
+    if (!hadLibraryFile && books.isEmpty) {
+      await _ensureSampleBook();
+    } else {
+      await _discardUnusedSampleCopy();
+    }
     _sort();
-    if (!await file.exists()) await save();
+    if (!hadLibraryFile) await save();
     notifyListeners();
 
     // Parsing every changed book can take a long time on a phone. Show the
@@ -136,8 +144,12 @@ class LibraryService extends ChangeNotifier {
     books.sort((a, b) => b.lastOpenedAt.compareTo(a.lastOpenedAt));
   }
 
+  /// 内置示例书《青崖记》在书库目录里的固定路径。
+  static String get sampleBookPath =>
+      '${AppPaths.booksDir}${Platform.pathSeparator}青崖记.txt';
+
   Future<void> _ensureSampleBook() async {
-    final path = '${AppPaths.booksDir}${Platform.pathSeparator}青崖记.txt';
+    final path = sampleBookPath;
     final file = File(path);
     if (!await file.exists()) {
       try {
@@ -152,6 +164,42 @@ class LibraryService extends ChangeNotifier {
     if (!books.any((b) => b.filePath.toLowerCase() == path.toLowerCase())) {
       final book = await importFile(path, quiet: true);
       book?.inShelf = true;
+    }
+  }
+
+  /// 书库里这份《青崖记.txt》是否就是应用自带的那份示例（按内容比对，
+  /// 避免误伤用户自己放进来的同名文件）。
+  Future<bool> _isBundledSample(File file) async {
+    try {
+      final data = await rootBundle.load('assets/sample/qingya.txt');
+      final bundled = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      final bytes = await file.readAsBytes();
+      if (bytes.length != bundled.length) return false;
+      for (var i = 0; i < bytes.length; i++) {
+        if (bytes[i] != bundled[i]) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 示例书已被删掉（永久删除或被云端墓碑移除）时，把书库目录里残留的
+  /// 示例副本也清掉，避免「扫描书库目录」又把它捡回来。
+  Future<void> _discardUnusedSampleCopy() async {
+    final path = sampleBookPath;
+    if (books.any((b) => b.filePath.toLowerCase() == path.toLowerCase())) {
+      return;
+    }
+    final file = File(path);
+    if (!await file.exists()) return;
+    if (await _isBundledSample(file)) {
+      try {
+        await file.delete();
+      } catch (_) {}
     }
   }
 
@@ -359,6 +407,16 @@ class LibraryService extends ChangeNotifier {
     await NutstoreService.instance.noteDeleted(book);
     books.removeWhere((b) => b.id == book.id);
     _chapterCache.remove(book.filePath);
+    // 内置示例书是应用自带的文件，不是用户导入的：永久删除时把书库目录里的
+    // 副本也一起清掉，免得「扫描书库目录」又把它捡回来。
+    if (book.filePath.toLowerCase() == sampleBookPath.toLowerCase()) {
+      try {
+        final sample = File(sampleBookPath);
+        if (await sample.exists() && await _isBundledSample(sample)) {
+          await sample.delete();
+        }
+      } catch (_) {}
+    }
     await save();
     notifyListeners();
   }
